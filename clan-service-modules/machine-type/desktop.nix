@@ -138,6 +138,7 @@
     firefox
     openspec
     herdr-app
+    herdr-core # provides `hc`
 
     gcc
     comma

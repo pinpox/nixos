@@ -83,6 +83,7 @@ self: super: {
     omp
     herdr
     herdr-app
+    herdr-core
     crit
     ;
 
