@@ -114,6 +114,7 @@
           imports = [
             (import ./knot.nix { inherit settings; })
             (import ./mirror.nix { inherit settings; })
+            (import ./index.nix { inherit settings; })
           ];
         };
       };

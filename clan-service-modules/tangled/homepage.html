@@ -303,15 +303,16 @@
           stat("issue", r.issues, "Open issues", `${page}/issues`),
           stat("pull", r.pulls, "Open pulls", `${page}/pulls`),
           r.website ? el("a", { class: "stat", href: r.website, title: r.website }, icon("link"), "web") : null,
-          el("span", { class: "updated", title: r.pushedAt, text: r.pushedAt ? ago(r.pushedAt) : "" }),
+          el("span", { class: "updated", title: updated(r), text: updated(r) ? ago(updated(r)) : "" }),
         );
 
         return el("li", { class: "card" }, bar, head, desc, topics, langs, cloneRow, stats);
       }
 
-      // Stable alphabetical order: stats load lazily, so sorting by them would
-      // reshuffle cards while scrolling.
-      const compare = (a, b) => a.name.localeCompare(b.name);
+      // Newest first. Repos without commits count from their creation.
+      const updated = (r) => r.pushedAt ?? r.createdAt ?? "";
+      const compare = (a, b) =>
+        (Date.parse(updated(b)) || 0) - (Date.parse(updated(a)) || 0) || a.name.localeCompare(b.name);
 
       // Stats load only for cards near the viewport. Cards are rebuilt on
       // every render, so the observer is re-attached each time.
@@ -423,65 +424,57 @@
         return r;
       }
 
-      // Fill in counts (Tangled API) and languages/last push (repo's knot).
+      // Counts from the Tangled API, loaded when the card comes into view.
       // Each part updates the card on its own; failures just leave it out.
       function enrich(r) {
         const count = (method, extra = {}) =>
           json(`${API}/${method}?${new URLSearchParams({ subject: r.did, ...extra })}`).then((x) => x.count);
-        const knot = r.knot === KNOT ? "/xrpc" : `https://${r.knot}/xrpc`;
         const parts = [
           count("org.tangled.feed.countStars").then((n) => (r.stars = n)),
           count("org.tangled.repo.countForks").then((n) => (r.forks = n)),
           count("org.tangled.repo.countIssues", { state: "open" }).then((n) => (r.issues = n)),
           count("org.tangled.repo.countPulls", { status: "open" }).then((n) => (r.pulls = n)),
-          json(`${knot}/org.tangled.git.listLanguages?${new URLSearchParams({ repo: r.did })}`)
-            .then((x) => (r.languages = x.languages.filter((l) => l.size > 0))),
-          json(`${knot}/org.tangled.git.listBranches?${new URLSearchParams({ repo: r.did, limit: "100" })}`)
-            .then((x) => {
-              const times = x.branches.map((b) => b.committer?.when).filter(Boolean);
-              if (times.length) r.pushedAt = times.reduce((a, b) => (new Date(a) > new Date(b) ? a : b));
-            }),
         ];
         for (const p of parts) p.then(render, (err) => console.error(err));
       }
 
-      // The Tangled API lists all of the owner's repos with their manifests
-      // in one request; the knot lists the repo DIDs it hosts. Only repos the
-      // API doesn't know yet (just created, or owned by someone else) cost a
-      // per-repo manifest lookup on the knot, and only repos on other knots a
-      // lookup of their knot.
-      async function loadRepos() {
-        const [hosted, owned] = await Promise.all([
-          listAll("/xrpc/com.atproto.sync.listRepos", {}, "repos")
-            .then((list) => new Set(list.map((repo) => repo.did))),
-          listAll(`${API}/org.tangled.repo.listRepos`, { subject: OWNER }, "items")
-            .catch((err) => (console.error(err), [])),
+      // Languages and newest commit time from a repo's own knot; only used for
+      // the owner's repos on other knots (this knot's are in repos.json).
+      async function knotDetails(r) {
+        const base = `https://${r.knot}/xrpc`;
+        const [branches, languages] = await Promise.all([
+          json(`${base}/org.tangled.git.listBranches?${new URLSearchParams({ repo: r.did, limit: "100" })}`),
+          json(`${base}/org.tangled.git.listLanguages?${new URLSearchParams({ repo: r.did })}`),
         ]);
-        const elsewhere = [];
-        for (const { uri, value } of owned) {
-          const did = uri.split("/")[2];
-          if (!value?.declaration?.name) continue;
-          if (hosted.has(did)) repos.set(did, fromManifest(did, KNOT, value));
-          else elsewhere.push({ did, value });
+        const times = branches.branches.map((b) => b.committer?.when).filter(Boolean);
+        if (times.length) r.pushedAt = times.reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b));
+        r.languages = languages.languages.filter((l) => l.size > 0);
+      }
+
+      // repos.json (written on the knot host every minute, see index.nix)
+      // has every repo on this knot with languages and last commit time, in
+      // one request. The owner's repos on other knots come from the Tangled
+      // API.
+      async function loadRepos() {
+        const owned = listAll(`${API}/org.tangled.repo.listRepos`, { subject: OWNER }, "items")
+          .catch((err) => (console.error(err), []));
+        const index = await json("/repos.json");
+        for (const repo of index.repos) {
+          repos.set(repo.did, { ...repo, knot: KNOT });
+          resolveHandle(repo.owner);
         }
         render();
 
-        const unknown = [...hosted].filter((did) => !repos.has(did));
-        await Promise.all([
-          ...unknown.map(async (did) => {
-            const q = new URLSearchParams({ repo: did, collection: "org.tangled.repo.manifest", limit: "1" });
-            const v = (await json(`/xrpc/com.atproto.repo.listRecords?${q}`)).records[0]?.value;
-            if (!v?.declaration?.name) return; // no name to show
-            repos.set(did, fromManifest(did, KNOT, v));
-            render();
-          }),
-          ...elsewhere.map(async ({ did, value }) => {
-            const { knot } = await json(`${API}/org.tangled.repo.getRepoByRepoDid?${new URLSearchParams({ repoDid: did })}`);
-            if (!knot) return;
-            repos.set(did, fromManifest(did, knot, value));
-            render();
-          }),
-        ].map((p) => p.catch((err) => console.error(err))));
+        await Promise.all((await owned).map(async ({ uri, value }) => {
+          const did = uri.split("/")[2];
+          if (repos.has(did) || !value?.declaration?.name) return;
+          const { knot } = await json(`${API}/org.tangled.repo.getRepoByRepoDid?${new URLSearchParams({ repoDid: did })}`);
+          if (!knot || knot === KNOT) return; // this knot's repos are in repos.json
+          const r = fromManifest(did, knot, value);
+          await knotDetails(r).catch((err) => console.error(err));
+          repos.set(did, r);
+          render();
+        }).map((p) => p.catch((err) => console.error(err))));
       }
 
       // DID -> handle, resolved once per owner via plc.directory; cards use
