@@ -37,6 +37,7 @@ STATE_FILE = STATE_DIR / "state.json"
 REPOS_DIR = STATE_DIR / "repos"
 FULL_SCAN_EVERY = 24 * 3600
 RETRY_FAILED_AFTER = 30 * 60
+MANIFEST = "org.tangled.repo.manifest"
 UA = "tangled-mirror (+https://" + KNOT + ")"
 
 
@@ -71,10 +72,11 @@ def http(method, url, *, headers=None, body=None):
 
 # --- GitHub -----------------------------------------------------------------
 
-def github_page(page, etag=None):
+def github_page(sort, page, etag=None):
+    """One page of the user's repos, newest first by `sort`; body is None on 304."""
     query = urllib.parse.urlencode({
         "type": "owner",
-        "sort": "pushed",
+        "sort": sort,
         "direction": "desc",
         "per_page": 100,
         "page": page,
@@ -86,7 +88,7 @@ def github_page(page, etag=None):
     if status == 304:
         return None, etag, False
     if status != 200:
-        raise RuntimeError(f"GitHub list page {page}: {status} {body}")
+        raise RuntimeError(f"GitHub list ({sort}) page {page}: {status} {body}")
     has_next = 'rel="next"' in (res_headers.get("Link") or "")
     return body, res_headers.get("ETag"), has_next
 
@@ -137,9 +139,11 @@ class Atproto:
             self._session, self._created = body["accessJwt"], now()
         return self._session
 
-    # Knots reject service tokens that live longer than 300 s.
-    def service_auth(self, lxm, ttl=240):
-        query = urllib.parse.urlencode({"aud": KNOT_DID, "lxm": lxm, "exp": int(now()) + ttl})
+    # Knots reject service tokens that live longer than 300 s. Most methods
+    # take tokens addressed to the knot; record writes into a repo take
+    # tokens addressed to that repo's DID.
+    def service_auth(self, lxm, ttl=240, aud=KNOT_DID):
+        query = urllib.parse.urlencode({"aud": aud, "lxm": lxm, "exp": int(now()) + ttl})
         status, _, body = http("GET", f"{self.pds()}/xrpc/com.atproto.server.getServiceAuth?{query}",
                                headers={"Authorization": f"Bearer {self.token()}"})
         if status != 200:
@@ -172,18 +176,62 @@ def existing_repo_did(name):
     return body["uri"].split("/")[2], body.get("knot")
 
 
-def create_repo(atp, name, meta):
+def desired_meta(meta):
+    """Description and topics the Tangled repo should carry, from GitHub's."""
     description = meta.get("description") or ""
     if meta.get("parent"):
         description = f"Fork of {meta['parent']}" + (f": {description}" if description else "")
+    return {
+        "description": description[:140] or None,
+        "topics": [t[:50] for t in meta.get("topics") or []][:50],
+    }
+
+
+def knot_manifest(did):
+    """The repo's current manifest record on the knot: (cid, value)."""
+    query = urllib.parse.urlencode({"repo": did, "collection": MANIFEST, "limit": 1})
+    for attempt in range(5):
+        status, headers, body = http("GET", f"https://{KNOT}/xrpc/com.atproto.repo.listRecords?{query}")
+        if status != 429:
+            break
+        time.sleep(float(headers.get("Retry-After") or 2 ** attempt))
+    if status != 200 or not body.get("records"):
+        raise RuntimeError(f"reading manifest of {did}: {status} {body}")
+    record = body["records"][0]
+    return record["cid"], record["value"]
+
+
+def update_manifest(atp, did, want):
+    """Writes description and topics into the manifest; True if it changed."""
+    cid, value = knot_manifest(did)
+    have = {"description": value.get("description"), "topics": value.get("topics") or []}
+    if have == want:
+        return False
+    record = {k: v for k, v in value.items() if k not in ("description", "topics")}
+    if want["description"]:
+        record["description"] = want["description"]
+    if want["topics"]:
+        record["topics"] = want["topics"]
+    token = atp.service_auth("com.atproto.repo.putRecord", ttl=60, aud=did)
+    status, _, body = http("POST", f"https://{KNOT}/xrpc/com.atproto.repo.putRecord",
+                           headers={"Authorization": f"Bearer {token}"},
+                           body={"repo": did, "collection": MANIFEST, "rkey": "self",
+                                 "swapRecord": cid, "record": record})
+    if status != 200:
+        raise RuntimeError(f"putRecord manifest: {status} {body}")
+    return True
+
+
+def create_repo(atp, name, meta):
+    want = desired_meta(meta)
     record = {
         "name": name,
         "defaultBranch": meta.get("default_branch") or "main",
         "website": meta["html_url"],
-        "topics": [t[:50] for t in meta.get("topics", [])][:50],
+        "topics": want["topics"],
     }
-    if description:
-        record["description"] = description[:140]
+    if want["description"]:
+        record["description"] = want["description"]
     token = atp.service_auth("org.tangled.repo.createRepo", ttl=60)
     status, _, body = http("POST", f"https://{KNOT}/xrpc/org.tangled.repo.createRepo",
                            headers={"Authorization": f"Bearer {token}"}, body=record)
@@ -241,21 +289,32 @@ def save_state(state):
 
 
 def discover(state):
-    """Updates state["repos"] with GitHub's view; returns False on 304."""
+    """Updates state["repos"] with GitHub's view; returns False if nothing changed.
+
+    Normally: page 1 by last push every run, and page 1 by last update
+    (description, topics, ...) every fifth run, each with its ETag so an
+    unchanged answer is a 304. Pushes don't bump updated_at and metadata
+    edits don't bump pushed_at, hence both. Once a day every page instead.
+    """
+    etags = state.setdefault("etags", {})
+    state["runs"] = state.get("runs", 0) + 1
     full = now() - state["last_full_scan"] > FULL_SCAN_EVERY
     listed = []
-    page, etag, has_next = 1, None, True
-    while has_next:
-        body, new_etag, has_next = github_page(page, None if full else state["etag"])
-        if body is None:
+    if full:
+        page, has_next = 1, True
+        while has_next:
+            body, etag, has_next = github_page("pushed", page)
+            if page == 1:
+                etags["pushed"] = etag
+            listed.extend(body)
+            page += 1
+    else:
+        sorts = ["pushed"] + (["updated"] if state["runs"] % 5 == 0 else [])
+        for sort in sorts:
+            body, etags[sort], _ = github_page(sort, 1, etags.get(sort))
+            listed.extend(body or [])
+        if not listed:
             return False
-        if page == 1:
-            etag = new_etag
-        listed.extend(body)
-        if not full:
-            break
-        page += 1
-    state["etag"] = etag
     mirrored = [repo for repo in listed if wanted(repo)]
     if full:
         state["last_full_scan"] = now()
@@ -268,23 +327,33 @@ def discover(state):
         entry = state["repos"].setdefault(repo["name"], {})
         entry["listed"] = True
         entry["pushed_at"] = repo["pushed_at"]
+        parent = entry.get("meta", {}).get("parent")
         entry["meta"] = {k: repo.get(k) for k in ("description", "default_branch", "html_url", "topics", "fork")}
+        if parent:
+            entry["meta"]["parent"] = parent
     return True
 
 
 def sync(atp, name, entry):
     if entry.get("meta", {}).get("fork") and "parent" not in entry["meta"]:
         entry["meta"]["parent"] = github_parent(name)
-    path, has_refs = fetch(name)
-    if not entry.get("did"):
-        entry["did"] = create_repo(atp, name, entry["meta"])
-        atp.put_declaration(name, entry["did"])
-        log(f"{name}: created {entry['did']}")
-    if has_refs:
-        push(atp, path, entry["did"])
-    entry["synced"] = entry["pushed_at"]
+    want = desired_meta(entry["meta"])
+    if entry.get("synced") != entry.get("pushed_at"):
+        path, has_refs = fetch(name)
+        if not entry.get("did"):
+            entry["did"] = create_repo(atp, name, entry["meta"])
+            atp.put_declaration(name, entry["did"])
+            entry["meta_synced"] = want
+            log(f"{name}: created {entry['did']}")
+        if has_refs:
+            push(atp, path, entry["did"])
+        entry["synced"] = entry["pushed_at"]
+        log(f"{name}: mirrored ({entry['pushed_at']})")
+    if entry.get("meta_synced") != want:
+        if update_manifest(atp, entry["did"], want):
+            log(f"{name}: updated description/topics")
+        entry["meta_synced"] = want
     entry.pop("failed_at", None)
-    log(f"{name}: mirrored ({entry['pushed_at']})")
 
 
 def main():
@@ -296,7 +365,8 @@ def main():
 
     todo = [
         name for name, entry in sorted(state["repos"].items())
-        if entry.get("synced") != entry.get("pushed_at")
+        if (entry.get("synced") != entry.get("pushed_at")
+            or (entry.get("did") and entry.get("meta_synced") != desired_meta(entry.get("meta", {}))))
         and entry.get("listed", True)
         and not entry.get("skipped")
         and now() - entry.get("failed_at", 0) > RETRY_FAILED_AFTER
