@@ -19,26 +19,31 @@ in
 
     # home-manager's himalaya module still emits the v1 schema, which himalaya
     # 2.0 rejects ("No backend matching `auto` is configured"). Generate the v2
-    # layout instead, derived from the account below.
+    # layout instead, derived from every account with himalaya enabled.
     xdg.configFile."himalaya/config.toml".source =
       let
-        acc = config.accounts.email.accounts.pablo_tools;
-        sasl.plain = {
-          username = acc.userName;
-          password.command = acc.passwordCommand;
-        };
-      in
-      mkForce (
-        (pkgs.formats.toml { }).generate "himalaya-config.toml" {
-          downloads-dir = "${config.home.homeDirectory}/Downloads";
-          mailbox.alias = {
-            inbox = "INBOX";
-            sent = "Sent";
-            drafts = "Drafts";
-            trash = "Trash";
-          };
-          accounts.pablo_tools = {
-            default = true;
+        himalayaAccounts = filterAttrs (_: acc: acc.himalaya.enable) config.accounts.email.accounts;
+        toHimalaya =
+          _: acc:
+          let
+            sasl.plain = {
+              username = acc.userName;
+              password.command = acc.passwordCommand;
+            };
+          in
+          {
+            default = acc.primary;
+            email = acc.address;
+            display-name = acc.realName;
+            # Folder names differ per server (Stalwart: "Sent Items").
+            mailbox.alias = {
+              inherit (acc.folders)
+                inbox
+                sent
+                drafts
+                trash
+                ;
+            };
             imap = {
               server = "imaps://${acc.imap.host}:${toString acc.imap.port}";
               inherit sasl;
@@ -48,6 +53,13 @@ in
               inherit sasl;
             };
           };
+      in
+      mkForce (
+        (pkgs.formats.toml { }).generate "himalaya-config.toml" {
+          downloads-dir = "${config.home.homeDirectory}/Downloads";
+          # SMTP keeps no copy; append one to each account's `sent` alias.
+          message.send.save-copy = "sent";
+          accounts = mapAttrs toHimalaya himalayaAccounts;
         }
       );
 
@@ -127,6 +139,33 @@ in
         };
         smtp = {
           host = "smtp.mailbox.org";
+          port = 465;
+          authentication = "plain";
+        };
+      };
+
+      # Stalwart on clementine (modules/mail). The password is an app password
+      # created in Bulwark (webmail.pinpox.com).
+      pinpox_com = {
+        himalaya.enable = true;
+        address = "pinpox@pinpox.com";
+        aliases = [ "pinpox@megaclan3000.de" ];
+        realName = "Pablo Ovelleiro Corral";
+        maildir.path = "pinpox_com";
+        folders = {
+          sent = "Sent Items";
+          trash = "Deleted Items";
+        };
+        userName = "pinpox@pinpox.com";
+        passwordCommand = "passage show pinpox.com/himalaya";
+        imap = {
+          host = "mail.pinpox.com";
+          port = 993;
+          tls.enable = true;
+          authentication = "plain";
+        };
+        smtp = {
+          host = "mail.pinpox.com";
           port = 465;
           authentication = "plain";
         };
