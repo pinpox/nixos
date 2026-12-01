@@ -345,8 +345,7 @@
           }));
           const stars = sorted.reduce((n, r) => n + (r.stars ?? 0), 0);
           const totals = document.getElementById("totals");
-          const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-          totals.textContent = `${plural(sorted.length, "repo")} · ${plural(stars, "star")}`;
+          totals.textContent = `${sorted.length} repositories · ${stars} stars`;
           totals.classList.add("enter"); // fades in once; re-adding doesn't replay
         });
       }
