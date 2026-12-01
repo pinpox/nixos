@@ -36,6 +36,15 @@
             '';
             example = "did:plc:qfpnj4og54vl56wngdriaxug";
           };
+          handle = lib.mkOption {
+            type = lib.types.str;
+            default = "pinpox.com";
+            description = ''
+              Current handle of the owner, shown on the knot homepage. Baked in
+              so the page needs no plc.directory lookup to display it.
+            '';
+            example = "alice.example.com";
+          };
           port = lib.mkOption {
             type = lib.types.port;
             default = 5555;

@@ -65,9 +65,9 @@
         transition: background .12s;
       }
       .card:hover { background: var(--cell-hover); }
-      .card.enter { animation: card-in 160ms ease-out both; }
-      @keyframes card-in { from { opacity: 0; transform: translateY(4px); } }
-      @media (prefers-reduced-motion: reduce) { .card.enter { animation: none; } }
+      .enter { animation: fade-in 50ms ease-out both; }
+      @keyframes fade-in { from { opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) { .enter { animation: none; } }
       /* The title link covers the whole card; controls inside sit above it. */
       .title::after { content: ""; position: absolute; inset: 0; }
       .card .clone, .card a.stat { position: relative; z-index: 1; }
@@ -95,7 +95,8 @@
       .desc.empty { color: var(--muted); }
       .topics { display: flex; flex-wrap: wrap; gap: .2rem .8rem; font-size: .78rem; color: var(--muted); }
       .topic::before { content: "#"; color: var(--accent); }
-      .langs { display: flex; flex-wrap: wrap; gap: .1rem .9rem; font-size: .78rem; color: var(--muted); }
+      /* Always present (one line) so the card doesn't grow when languages load. */
+      .langs { display: flex; gap: .9rem; min-height: 1.6em; overflow: hidden; white-space: nowrap; font-size: .78rem; color: var(--muted); }
       .lang { display: inline-flex; align-items: center; gap: .4rem; }
       .sq { width: .55rem; height: .55rem; display: inline-block; }
 
@@ -132,7 +133,7 @@
         <div>
           <h1>projects</h1>
           <div class="summary">
-            <a id="owner" href="https://tangled.org/@owner@">@pinpox</a>
+            <a id="owner" href="https://tangled.org/@handle@">@@handle@</a>
             <span id="totals"></span>
           </div>
         </div>
@@ -157,6 +158,7 @@
       // languages and last-push times from each repo's knot. All of that is
       // filled in as it arrives.
       const OWNER = "@owner@";
+      const HANDLE = "@handle@";
       const KNOT = "@host@";
       const KNOT_SSH_PORT = "@sshPort@";
       const API = "https://api.tangled.org/xrpc";
@@ -245,16 +247,15 @@
           : null;
 
         let bar = null;
-        let langs = null;
+        const langs = el("div", { class: "langs" });
         if (r.languages?.length) {
           const total = r.languages.reduce((n, l) => n + l.size, 0) || 1;
           bar = el("div", { class: "langbar", title: r.languages.map((l) => `${l.name} ${l.percentage}%`).join(", ") },
             ...r.languages.map((l) =>
               el("span", { style: `width:${(100 * l.size) / total}%;background:${langColor(l.name)}` })));
-          langs = el("div", { class: "langs" },
-            ...r.languages.slice(0, 4).map((l) => el("span", { class: "lang" },
-              el("span", { class: "sq", style: `background:${langColor(l.name)}` }),
-              `${l.name} ${l.percentage}%`)));
+          langs.append(...r.languages.slice(0, 3).map((l) => el("span", { class: "lang" },
+            el("span", { class: "sq", style: `background:${langColor(l.name)}` }),
+            `${l.name} ${l.percentage}%`)));
         }
 
         // Knots accept <owner>/<name> on both HTTPS and SSH. Our knot's SSH
@@ -291,16 +292,17 @@
           })));
         const cloneRow = el("div", { class: "clone" }, tabs, box);
 
+        // Every stat is always shown ("–" until its count arrives) so the row
+        // keeps its size while loading.
         const stat = (name, value, title, href) =>
-          value == null ? null
-            : el(href ? "a" : "span", { class: "stat", title, href }, icon(name), String(value));
+          el(href ? "a" : "span", { class: "stat", title, href }, icon(name), value == null ? "–" : String(value));
         const stats = el("div", { class: "stats" },
           stat("star", r.stars, "Stars", page),
           stat("fork", r.forks, "Forks", `${page}/forks`),
           stat("issue", r.issues, "Open issues", `${page}/issues`),
           stat("pull", r.pulls, "Open pulls", `${page}/pulls`),
           r.website ? el("a", { class: "stat", href: r.website, title: r.website }, icon("link"), "web") : null,
-          r.pushedAt ? el("span", { class: "updated", title: r.pushedAt, text: ago(r.pushedAt) }) : null,
+          el("span", { class: "updated", title: r.pushedAt, text: r.pushedAt ? ago(r.pushedAt) : "" }),
         );
 
         return el("li", { class: "card" }, bar, head, desc, topics, langs, cloneRow, stats);
@@ -318,8 +320,8 @@
       // fade-in started; a rebuilt card resumes its animation (negative
       // delay) instead of restarting or popping in. New cards that show up in
       // the same frame are staggered.
-      const FADE_MS = 160;
-      const STAGGER_MS = 35;
+      const FADE_MS = 50;
+      const STAGGER_MS = 20;
       const fadeStart = new Map(); // repo DID -> performance.now() of fade start
 
       let scheduled = false;
@@ -342,8 +344,10 @@
             return li;
           }));
           const stars = sorted.reduce((n, r) => n + (r.stars ?? 0), 0);
-          document.getElementById("totals").textContent =
-            `${sorted.length} repos · ${stars} stars`;
+          const totals = document.getElementById("totals");
+          const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+          totals.textContent = `${plural(sorted.length, "repo")} · ${plural(stars, "star")}`;
+          totals.classList.add("enter"); // fades in once; re-adding doesn't replay
         });
       }
 
@@ -442,10 +446,11 @@
       }
 
       // DID -> handle, resolved once per owner via plc.directory; cards use
-      // the DID until the handle arrives.
-      const handles = new Map();
+      // the DID until the handle arrives. The knot owner's handle is baked in.
+      const handles = new Map([[OWNER, HANDLE]]);
       const resolving = new Map();
       function resolveHandle(did) {
+        if (handles.has(did)) return Promise.resolve(handles.get(did));
         if (!did.startsWith("did:plc:")) return Promise.resolve(did);
         if (!resolving.has(did)) {
           resolving.set(did, json(`https://plc.directory/${did}`).then((doc) => {
@@ -463,11 +468,6 @@
       }
 
       (async () => {
-        resolveHandle(OWNER).then((h) => {
-          const owner = document.getElementById("owner");
-          owner.textContent = `@${h}`;
-          owner.href = `https://tangled.org/${h}`;
-        });
         const remote = remoteRepos(); // runs alongside; cards appear as they resolve
         try {
           await localRepos();

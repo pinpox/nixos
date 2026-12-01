@@ -48,7 +48,7 @@
       contact.email = settings.contactEmail;
       lfs.store_path = "/var/lib/knot/lfs";
       homepage.path = "${pkgs.replaceVars ./homepage.html {
-        inherit (settings) owner host;
+        inherit (settings) owner host handle;
         sshPort = toString settings.sshPort;
         logo = builtins.readFile ../../modules/pinpox-web/page/logo.svg;
         # Same favicon as pinpox.com, inlined: the knot serves only this page.
