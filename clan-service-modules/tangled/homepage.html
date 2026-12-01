@@ -71,7 +71,7 @@
       @media (prefers-reduced-motion: reduce) { .enter { animation: none; } }
       /* The title link covers the whole card; controls inside sit above it. */
       .title::after { content: ""; position: absolute; inset: 0; }
-      .card .clone, .card a.stat { position: relative; z-index: 1; }
+      .card .clone, .card a.stat, .card a.badge { position: relative; z-index: 1; }
       .card::before {
         content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px;
         background: var(--accent); transform: scaleY(0); transform-origin: top;
@@ -87,12 +87,13 @@
       .title .owner { color: var(--muted); }
       .title .name { font-weight: 700; }
       .card:hover .title .name { color: var(--accent); }
+      .badges { margin-left: auto; flex: none; display: flex; gap: .7rem; }
       .badge {
-        margin-left: auto; flex: none;
         font-size: .68rem; text-transform: uppercase; letter-spacing: .08em;
         color: var(--muted);
       }
       .badge.here { color: var(--accent); }
+      a.badge:hover { color: var(--accent); }
       /* At most three lines, so one long description doesn't stretch every card. */
       .desc { margin: 0; flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
       .desc.empty { color: var(--muted); }
@@ -234,12 +235,17 @@
         const path = `${owner}/${encodeURIComponent(r.name)}`;
         const page = `https://tangled.org/${path}`;
         const here = r.knot === KNOT;
+        // The GitHub mirror (mirror.nix) stores the GitHub URL as the repo's
+        // website; any github.com repo URL marks it as a mirror.
+        const mirrorOf = /^https:\/\/github\.com\/[^/]+\/[^/]+\/?$/.test(r.website ?? "") ? r.website : null;
 
         const head = el("div", { class: "card-head" },
           el("a", { class: "title", href: page, title: `${owner}/${r.name}` },
             r.owner === OWNER ? null : el("span", { class: "owner", text: `${owner} / ` }),
             el("span", { class: "name", text: r.name })),
-          el("span", { class: here ? "badge here" : "badge", text: here ? "this knot" : r.knot, title: r.knot }),
+          el("span", { class: "badges" },
+            mirrorOf ? el("a", { class: "badge", href: mirrorOf, text: "mirror", title: `Mirror of ${mirrorOf.replace("https://", "")}` }) : null,
+            mirrorOf && here ? null : el("span", { class: here ? "badge here" : "badge", text: here ? "this knot" : r.knot, title: r.knot })),
         );
 
         const desc = el("p", {
@@ -305,7 +311,7 @@
           stat("fork", r.forks, "Forks", `${page}/forks`),
           stat("issue", r.issues, "Open issues", `${page}/issues`),
           stat("pull", r.pulls, "Open pulls", `${page}/pulls`),
-          r.website ? el("a", { class: "stat", href: r.website, title: r.website, "aria-label": "Website" }, icon("link")) : null,
+          r.website && !mirrorOf ? el("a", { class: "stat", href: r.website, title: r.website, "aria-label": "Website" }, icon("link")) : null,
           el("span", { class: "updated", title: r.pushedAt, text: r.pushedAt ? ago(r.pushedAt) : "no commits" }),
         );
 
