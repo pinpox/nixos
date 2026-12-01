@@ -64,7 +64,6 @@ in
     system.systemBuilderCommands = ''
       echo -n ${nixpkgs.lib.escapeShellArg (flake-self.narHash or "")} > $out/flake-narhash
     '';
-    nix.registry.nixpkgs.flake = nixpkgs;
     nix.registry.pinpox.flake = flake-self;
 
     # Allow unfree licenced packages
