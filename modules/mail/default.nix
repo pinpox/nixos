@@ -16,11 +16,14 @@ let
   jmapUrl = "https://${fqdn}"; # Bulwark -> Stalwart JMAP endpoint
   issuerUrl = "https://id.pablo.tools"; # Pocket ID, shared OIDC issuer for server + webmail
   oidcClientId = "bulwark"; # Pocket ID public (PKCE) client id
+  # Pocket ID public client of Stalwart's own WebUI (/admin, /account). 1.x has
+  # no built-in client id, so the WebUI Application is pointed at this one.
+  webuiClientId = "stalwart-webui";
 
   certDir = "/var/lib/acme/${fqdn}";
   dataDir = "/var/lib/stalwart";
 
-  pkg = pkgs.stalwart_0_16;
+  pkg = pkgs.stalwart_1_1;
   cli = pkgs.stalwart-cli;
 
   # Port 80 vhost: answer the ACME HTTP-01 challenge for the mail-port cert
@@ -46,14 +49,14 @@ let
     reverse_proxy 127.0.0.1:8080
   '';
 
-  # Stalwart 0.16 keeps ONLY the data-store definition in its config file
+  # Stalwart 1.x keeps ONLY the data-store definition in its config file
   # (`--config`); everything else (listeners, TLS, directories, admin) lives in
   # the registry DB and is driven declaratively with `stalwart-cli apply` (see
   # the reconcile service). RocksDbStore has serde defaults for the rest.
   configFile = pkgs.writeText "stalwart-config.json" (
     builtins.toJSON {
       "@type" = "RocksDb";
-      path = "${dataDir}/registry";
+      path = "${dataDir}/store";
     }
   );
 
@@ -72,7 +75,7 @@ let
       matchOn = [ "name" ];
       value.${domId name} = {
         inherit name;
-        isEnabled = true;
+        enable = true;
         # Static DKIM keys. The default is Automatic management, which rotates
         # every 90 days using date-based selectors (v1-rsa-<date>) - each
         # rotation would silently invalidate the DKIM TXT records published in
@@ -89,39 +92,88 @@ let
   acctId = name: "acct_" + replaceStrings [ "." "-" ] [ "_" "_" ] name;
 
   # Pre-create the OIDC user as a local principal that OWNS addresses in other
-  # domains (send-as). Matched by its deterministic emailAddress (name@domain):
-  # matchOn does NOT resolve #cross-refs, so we key on the email string, which
-  # hits the OIDC-provisioned account (no duplicate). Alias sync is additive on
-  # re-login, so this only adds the alias addresses. Each alias's domainId IS a
-  # #<domId> cross-ref, which resolves inside the value. Only emitted when
-  # aliasDomains is set.
+  # domains (send-as). Matched by name + domain, which hits the OIDC-provisioned
+  # account (no duplicate); emailAddress is server-set (derived from both), so
+  # it cannot be sent. Alias sync is additive on re-login, so this only adds
+  # the alias addresses: <name>@<each aliasDomain> plus every extraAddress.
+  # Owning an address is what lets the account send from it (SMTP
+  # mustMatchSender, JMAP Identity/set); a catch-all only routes inbound mail.
+  # Only emitted when the account declares any alias.
   accountOp =
     name:
     let
       a = cfg.accounts.${name};
+      owned =
+        map (d: {
+          local = name;
+          domain = d;
+        }) a.aliasDomains
+        ++ map (addr: {
+          local = head (splitString "@" addr);
+          domain = last (splitString "@" addr);
+        }) a.extraAddresses;
     in
     {
       "@type" = "upsert";
       object = "Account";
-      matchOn = [ "emailAddress" ];
+      matchOn = [
+        "name"
+        "domainId"
+      ];
       value.${acctId name} = {
         "@type" = "User";
-        emailAddress = "${name}@${a.domain}";
         inherit name;
         domainId = "#${domId a.domain}";
         roles."@type" = "User";
         aliases = listToAttrs (
-          imap0 (i: d: {
+          imap0 (i: o: {
             name = toString i;
             value = {
-              enabled = true;
-              inherit name;
-              domainId = "#${domId d}";
+              enable = true;
+              name = o.local;
+              domainId = "#${domId o.domain}";
             };
-          }) a.aliasDomains
+          }) owned
         );
       };
     };
+
+  # Recipients refused at SMTP RCPT time (550), from every domain's `blocked`.
+  # The RCPT-stage script runs before alias/catch-all resolution, so it still
+  # sees the address the sender used and the sender gets the bounce, not us.
+  blockedAddresses = concatLists (
+    mapAttrsToList (d: v: map (l: "${l}@${d}") v.blocked) cfg.domains
+  );
+  blocklistName = "rcpt-blocklist";
+  blocklistOps = [
+    # Always upserted, deactivated when the list is empty, so removing the
+    # last entry converges instead of leaving a stale script behind.
+    {
+      "@type" = "upsert";
+      object = "SieveSystemScript";
+      matchOn = [ "name" ];
+      value.blocklist = {
+        name = blocklistName;
+        description = "Reject blocked recipients (pinpox.services.mail.domains.<d>.blocked)";
+        isActive = blockedAddresses != [ ];
+        contents =
+          if blockedAddresses == [ ] then
+            "keep;\n"
+          else
+            ''
+              require ["envelope", "reject"];
+              if envelope :is "to" [${concatMapStringsSep ", " (a: ''"${a}"'') blockedAddresses}] {
+                reject "550 5.1.1 Recipient address rejected";
+              }
+            '';
+      };
+    }
+    {
+      "@type" = "update";
+      object = "MtaStageRcpt";
+      value.script."else" = if blockedAddresses == [ ] then "false" else "'${blocklistName}'";
+    }
+  ];
 
   # Declarative registry config, applied with `stalwart-cli apply` (NDJSON, one
   # op per line). Idempotent: singletons use `update`, others `upsert` matched
@@ -132,12 +184,12 @@ let
   planLines = [
     # OIDC directory -> Pocket ID. `usernameDomain` (= primaryDomain) makes the
     # mailbox address <preferred_username>@<primaryDomain>, decoupled from the
-    # IdP's email claim. requireAudience/requireScopes are explicitly nulled:
-    # the object DEFAULTS requireAudience to "stalwart", but Pocket ID's
-    # access-token `aud` is the client id ("bulwark") -> JWT `InvalidAudience`;
-    # and its JWT carries no `scope` claim, so a non-empty requireScopes
-    # rejects it. The token is still validated by JWKS signature + issuer + the
-    # userinfo lookup.
+    # IdP's email claim. Pocket ID's JWT access tokens carry the client id as
+    # `aud`, so only tokens issued to Bulwark and the WebUI are accepted. They
+    # carry none of the Stalwart/interoperable scopes, so `unscopedTokens =
+    # full` gives them the account's full permissions as 0.16 did (Bulwark's
+    # app-password page needs more than mail access); that is only safe with
+    # this strict audience list. Opaque tokens stay rejected (default).
     {
       "@type" = "upsert";
       object = "Directory";
@@ -146,8 +198,11 @@ let
         "@type" = "Oidc";
         description = "pocket-id";
         inherit issuerUrl;
-        requireAudience = null;
-        requireScopes = { };
+        acceptedAudiences = {
+          ${oidcClientId} = true;
+          ${webuiClientId} = true;
+        };
+        unscopedTokens = "full";
         claimUsername = "preferred_username";
         usernameDomain = cfg.primaryDomain;
         claimName = "name";
@@ -158,9 +213,13 @@ let
   # One Domain per hosted domain (must exist before accounts / SystemSettings
   # reference it), each with its optional catch-all + alias domains.
   ++ map domainOp (attrNames cfg.domains)
-  # Pre-created principals with cross-domain aliases (send-as), after the Domains
-  # they reference. Only accounts that declare aliasDomains.
-  ++ map accountOp (attrNames (filterAttrs (_: a: a.aliasDomains != [ ]) cfg.accounts))
+  # Pre-created principals with owned addresses in other domains (send-as),
+  # after the Domains they reference. Only accounts that declare any alias.
+  ++ map accountOp (
+    attrNames (filterAttrs (_: a: a.aliasDomains != [ ] || a.extraAddresses != [ ]) cfg.accounts)
+  )
+  # RCPT-stage recipient blocklist (system Sieve script + its stage hook).
+  ++ blocklistOps
   ++ [
     # Delegate authentication to the OIDC directory.
     {
@@ -169,16 +228,17 @@ let
       value.directoryId = "#pocketid";
     }
     # HTTP server: allow the webmail's cross-origin JMAP calls
-    # (usePermissiveCors) and read the real client IP from Caddy's
-    # X-Forwarded-For (useXForwarded). This is the CORRECT forwarded-IP knob -
-    # NOT proxyTrustedNetworks (PROXY protocol). Needs a settings reload (see
-    # the reconcile ReloadSettings step).
+    # (usePermissiveCors) and take the real client IP from the X-Forwarded-For
+    # header set by Caddy, the one proxy in front. This is the CORRECT
+    # forwarded-IP knob - NOT proxyTrustedNetworks (PROXY protocol). Needs a
+    # settings reload (see the reconcile ReloadSettings step).
     {
       "@type" = "update";
       object = "Http";
       value = {
         usePermissiveCors = true;
-        useXForwarded = true;
+        clientIpSource = "xForwardedFor";
+        forwardedHops = 1;
       };
     }
     # Expire authentication-failure bans after an hour
@@ -186,6 +246,44 @@ let
       "@type" = "update";
       object = "Security";
       value.authBanPeriod = 3600000;
+    }
+    # WebUI sign-in. 1.x has no built-in client id, and Pocket ID only accepts
+    # allow-listed Client ID Metadata Documents, so the WebUI uses the static
+    # Pocket ID client `stalwart-webui` (inventory.nix). The recovery admin
+    # signs in through Stalwart's own authorization server with that same id,
+    # which needs a local OAuthClient allowing the `full` scope.
+    {
+      "@type" = "upsert";
+      object = "OAuthClient";
+      matchOn = [ "clientId" ];
+      value.webuiclient = {
+        clientId = webuiClientId;
+        description = "Stalwart WebUI";
+        scopes.full = true;
+        redirectUris = {
+          "https://${fqdn}/admin/oauth/callback" = true;
+          "https://${fqdn}/account/oauth/callback" = true;
+        };
+        postLogoutRedirectUris = {
+          "https://${fqdn}/admin/login" = true;
+          "https://${fqdn}/account/login" = true;
+        };
+      };
+    }
+    {
+      "@type" = "upsert";
+      object = "Application";
+      matchOn = [ "description" ];
+      value.webui = {
+        description = "Stalwart Web Interface";
+        resourceUrl = "https://github.com/stalwartlabs/webui/releases/download/v2/webui.zip";
+        urlPrefix = {
+          "/admin" = true;
+          "/account" = true;
+        };
+        oauthClientId = webuiClientId;
+        oauthScopes."urn:stalwart:oauth:scope:full" = true;
+      };
     }
   ];
   planFile = pkgs.writeText "stalwart-plan.ndjson" (
@@ -333,7 +431,7 @@ in
 {
 
   options.pinpox.services.mail = {
-    enable = mkEnableOption "Stalwart 0.16 mail server (with Bulwark webmail)";
+    enable = mkEnableOption "Stalwart 1.x mail server (with Bulwark webmail)";
 
     webmail = mkOption {
       type = types.bool;
@@ -352,7 +450,7 @@ in
     };
 
     domains = mkOption {
-      description = "Mail domains this server hosts, each with an optional catch-all and alias domains.";
+      description = "Mail domains this server hosts, each with an optional catch-all, alias domains and blocked recipients.";
       default = {
         "megaclan3000.de".catchAll = "pinpox@megaclan3000.de";
       };
@@ -362,6 +460,7 @@ in
           "lislon.example" = {
             catchAll = "lislon@lislon.example";
             aliases = [ "lislon.de" ];
+            blocked = [ "leaked-to-spammers" ];
           };
         }
       '';
@@ -378,6 +477,17 @@ in
               default = [ ];
               description = "Alias domain names that map onto this domain.";
             };
+            blocked = mkOption {
+              # Restricted charset: the names are spliced into a Sieve string list.
+              type = types.listOf (types.strMatching "[A-Za-z0-9._+-]+");
+              default = [ ];
+              example = [ "shop-that-leaked" ];
+              description = ''
+                Local parts in this domain refused at SMTP RCPT time with 550.
+                Checked before catch-all resolution, so this blocks addresses
+                that only exist through the catch-all.
+              '';
+            };
           };
         }
       );
@@ -389,13 +499,15 @@ in
         Local user principals to pre-create so one OIDC identity can OWN (send
         as) addresses in several domains. matchOn name+domainId hits the
         OIDC-provisioned account and aliases are additive, so this only adds the
-        alias addresses; receiving is handled by the domains' catch-alls.
+        alias addresses; receiving anything else is handled by the domains'
+        catch-alls, which do not grant send-as.
       '';
       example = literalExpression ''
         {
           pinpox = {
             domain = "megaclan3000.de";
             aliasDomains = [ "domain2.tld" "domain3.tld" ];
+            extraAddresses = [ "mail@domain2.tld" "git@domain2.tld" ];
           };
         }
       '';
@@ -411,6 +523,15 @@ in
               default = [ ];
               description = "Domains in which <name>@<domain> is an owned alias (send-as).";
             };
+            extraAddresses = mkOption {
+              type = types.listOf (types.strMatching "[^@]+@[^@]+");
+              default = [ ];
+              description = ''
+                Further owned addresses (send-as), each in a hosted domain. Use
+                this for local parts other than the account name; mail to them
+                is delivered to this account directly.
+              '';
+            };
           };
         }
       );
@@ -423,6 +544,18 @@ in
         {
           assertion = hasAttr cfg.primaryDomain cfg.domains;
           message = "pinpox.services.mail.primaryDomain (\"${cfg.primaryDomain}\") must be one of the configured domains: ${concatStringsSep ", " (attrNames cfg.domains)}.";
+        }
+        {
+          # Owned aliases reference their Domain by #localId, which only exists
+          # for hosted domains.
+          assertion = all (d: hasAttr d cfg.domains) (
+            concatLists (
+              mapAttrsToList (
+                _: a: a.aliasDomains ++ map (addr: last (splitString "@" addr)) a.extraAddresses
+              ) cfg.accounts
+            )
+          );
+          message = "pinpox.services.mail.accounts: every aliasDomain and extraAddresses domain must be one of the configured domains: ${concatStringsSep ", " (attrNames cfg.domains)}.";
         }
       ];
 
@@ -468,9 +601,9 @@ in
         ]) (attrNames cfg.domains)
       );
 
-      # Fallback administrator (STALWART_RECOVERY_ADMIN=admin:<pw>). In 0.16 this
-      # is a valid Basic-auth login in normal operation, used by the reconciler to
-      # talk to the admin API and by us to reach the web admin. A random
+      # Fallback administrator (STALWART_RECOVERY_ADMIN=admin:<pw>). Stalwart accepts
+      # it for password login in normal operation too; the reconciler uses it to
+      # talk to the admin API and we use it to reach the web admin. A random
       # passphrase is generated; the plaintext is kept for login, plus a ready
       # EnvironmentFile line for the service.
       clan.core.vars.generators."stalwart-admin" = {
@@ -506,7 +639,7 @@ in
       ];
 
       systemd.services.stalwart = {
-        description = "Stalwart Server (0.16)";
+        description = "Stalwart Server";
         wantedBy = [ "multi-user.target" ];
         after = [
           "local-fs.target"
@@ -538,8 +671,6 @@ in
           RestartSec = 5;
           SyslogIdentifier = "stalwart";
 
-          # RocksDB lives under the state dir; create it before first start.
-          ExecStartPre = "${pkgs.coreutils}/bin/mkdir -p ${dataDir}/registry";
           ExecStart = "${pkg}/bin/stalwart --config=${configFile}";
 
           # Fallback-admin credential (read by PID1 before privilege drop).
@@ -603,8 +734,8 @@ in
         };
       };
 
-      # Push the declarative registry config into the running server. 0.16 keeps
-      # this state in the DB (not the config file), so we converge it with
+      # Push the declarative registry config into the running server. Stalwart
+      # keeps this state in the DB (not the config file), so we converge it with
       # `stalwart-cli apply` after startup. Idempotent; re-runs when the unit or
       # plan changes. Auth uses the fallback admin (STALWART_RECOVERY_ADMIN).
       #
@@ -689,7 +820,7 @@ in
         '';
       };
 
-      # Admin CLI + the service-account helper available in the shell.
+      # Admin CLI and the service-account helper available in the shell.
       environment.systemPackages = [
         pkg
         cli

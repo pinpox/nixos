@@ -5,8 +5,11 @@
 Declarative, in `modules/mail/default.nix` via `stalwart-reconcile` unit:
 
 - Pocket ID as the authentication directory
-- Domains, with their catch-all addresses and alias domains
-- Cross-domain send-as aliases for people (`pinpox.services.mail.accounts`)
+- Domains, with their catch-all addresses, alias domains and blocked recipients
+  (`domains.<d>.blocked`, refused with 550 at RCPT time, catch-all included)
+- Send-as addresses for people (`pinpox.services.mail.accounts`): `<name>@` in each
+  of `aliasDomains`, plus any `extraAddresses`. A catch-all only receives; sending
+  from an address (SMTP or a Bulwark identity) needs the account to own it
 - The mail-port TLS certificate and the HTTP settings
 
 Not declarative:

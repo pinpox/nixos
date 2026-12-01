@@ -45,6 +45,30 @@ self: super: {
     patches = [ ./age-plugin-yubikey-skip-not-found.patch ];
   };
 
+  # Stalwart 1.1.1 (modules/mail), until nixos-unstable has stalwart_1.
+  stalwart_1_1 = self.callPackage ../packages/stalwart {
+    rocksdb = self.callPackage ../packages/stalwart/rocksdb.nix { };
+  };
+
+  # Bulwark >= 1.18 is needed for Stalwart 1.x: 1.14 asks CalendarEvent/get for
+  # recurrenceOverrides together with utcStart/utcEnd, which 1.x rejects, so
+  # calendars fail to load and subscription refreshes re-create existing UIDs.
+  # TODO: drop once nixpkgs has bulwark >= 1.18.
+  bulwark = super.bulwark.overrideAttrs (
+    finalAttrs: old: {
+      version = "1.21.1";
+      src = old.src.override {
+        tag = finalAttrs.version;
+        hash = "sha256-gcudXZVLg/aCfI/Y1V86t4emOaDTywZBVARoMob9yt4=";
+      };
+      npmDeps = self.fetchNpmDeps {
+        name = "${finalAttrs.pname}-${finalAttrs.version}-npm-deps";
+        inherit (finalAttrs) src;
+        hash = "sha256-bxlo4rA7m5KCNH0qASgcDp/P/ODbEe1awt0om24zIf8=";
+      };
+    }
+  );
+
   # Adds the disableUpdateCheck option: the startup update check crashes
   # thelounge when its history load blocks the event loop (got retry bug).
   # TODO https://github.com/thelounge/thelounge/pull/5159 remove after merge
