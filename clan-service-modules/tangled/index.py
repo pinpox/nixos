@@ -18,7 +18,8 @@ from pathlib import Path
 
 KNOT = os.environ["KNOT_URL"]  # local knot, e.g. http://127.0.0.1:5555
 OUT = Path(os.environ["STATE_DIRECTORY"]) / "repos.json"
-STATE = Path(os.environ["STATE_DIRECTORY"]) / "state.json"
+# Bump the version when describe() changes, to re-read every repo once.
+STATE = Path(os.environ["STATE_DIRECTORY"]) / "state-v2.json"
 PACE = 0.12  # stays under the knot's 10 requests/s for unauthenticated peers
 # Languages are computed after a push and don't bump the rev, so entries are
 # also re-read after this long.
@@ -60,8 +61,13 @@ def describe(did):
     manifest = records[0]["value"] if records else None
     if not manifest or not manifest.get("declaration", {}).get("name"):
         return None  # nothing to show without a name
-    branches = (xrpc("org.tangled.git.listBranches", repo=did, limit=100) or {}).get("branches", [])
-    times = [b["committer"]["when"] for b in branches if (b.get("committer") or {}).get("when")]
+    listing = xrpc("org.tangled.git.listBranches", repo=did, limit=100) or {}
+    branches = listing.get("branches", [])
+    # The default branch's head, as GitHub shows it; side branches (bots,
+    # stale PRs) would make old projects look active. Newest branch only if
+    # the default branch is missing.
+    default = [b for b in branches if b.get("name") == listing.get("defaultBranch")]
+    times = [b["committer"]["when"] for b in (default or branches) if (b.get("committer") or {}).get("when")]
     languages = (xrpc("org.tangled.git.listLanguages", repo=did) or {}).get("languages", [])
     return {
         "did": did,
@@ -71,7 +77,7 @@ def describe(did):
         "website": manifest.get("website"),
         "topics": manifest.get("topics"),
         "createdAt": manifest.get("createdAt"),
-        # Newest commit on any branch; stamps carry offsets, so compare instants.
+        # Stamps carry offsets, so compare instants.
         "pushedAt": max(times, key=datetime.fromisoformat) if times else None,
         "languages": [lang for lang in languages if lang.get("size", 0) > 0],
     }

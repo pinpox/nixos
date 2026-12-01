@@ -442,7 +442,8 @@
         for (const p of parts) p.then(render, (err) => console.error(err));
       }
 
-      // Languages and newest commit time from a repo's own knot; only used for
+      // Languages and the default branch's last commit time from a repo's own
+      // knot (newest branch if there's no default); only used for
       // the owner's repos on other knots (this knot's are in repos.json).
       async function knotDetails(r) {
         const base = `https://${r.knot}/xrpc`;
@@ -450,7 +451,8 @@
           json(`${base}/org.tangled.git.listBranches?${new URLSearchParams({ repo: r.did, limit: "100" })}`),
           json(`${base}/org.tangled.git.listLanguages?${new URLSearchParams({ repo: r.did })}`),
         ]);
-        const times = branches.branches.map((b) => b.committer?.when).filter(Boolean);
+        const heads = branches.branches.filter((b) => b.name === branches.defaultBranch);
+        const times = (heads.length ? heads : branches.branches).map((b) => b.committer?.when).filter(Boolean);
         if (times.length) r.pushedAt = times.reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b));
         r.languages = languages.languages.filter((l) => l.size > 0);
       }
