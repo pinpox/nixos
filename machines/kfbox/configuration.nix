@@ -91,6 +91,11 @@ in
   programs.ssh.startAgent = false;
   services.qemuGuest.enable = true;
 
+  # Pin the postgres major explicitly; otherwise it is derived from
+  # stateVersion -> postgresql_14 (removed). Cluster migrated 14 -> 17 with
+  # pg_upgrade into /var/lib/postgresql/17.
+  services.postgresql.package = pkgs.postgresql_17;
+
   fileSystems."/" = {
     device = "/dev/disk/by-label/nixos";
     fsType = "ext4";
