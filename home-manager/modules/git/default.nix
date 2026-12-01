@@ -160,7 +160,7 @@ in
           key = "${../ssh/yubikey-ssh.pub}";
           allowed-signers = "~/.ssh/allowed_signers";
         };
-        git.sign-on-push = true;
+        revsets.git-sign-on-push = "~signed() & mine()";
         ui = {
 
           pager = "less -FRX";
