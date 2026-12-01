@@ -309,13 +309,22 @@
         return el("li", { class: "card" }, bar, head, desc, topics, langs, cloneRow, stats);
       }
 
-      // Most-starred first, then most recently active.
-      const rank = (r) => [r.stars ?? 0, r.pushedAt ?? r.createdAt ?? ""];
-      function compare(a, b) {
-        const [sa, ta] = rank(a);
-        const [sb, tb] = rank(b);
-        return sb - sa || tb.localeCompare(ta);
-      }
+      // Stable alphabetical order: stats load lazily, so sorting by them would
+      // reshuffle cards while scrolling.
+      const compare = (a, b) => a.name.localeCompare(b.name);
+
+      // Stats load only for cards near the viewport. Cards are rebuilt on
+      // every render, so the observer is re-attached each time.
+      const visible = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const r = repos.get(entry.target.dataset.did);
+          if (r && !r.enriched) {
+            r.enriched = true;
+            enrich(r);
+          }
+        }
+      }, { rootMargin: "300px" });
 
       // Cards are rebuilt on every update, so remember when each card's
       // fade-in started; a rebuilt card resumes its animation (negative
@@ -344,17 +353,46 @@
             }
             return li;
           }));
-          const stars = sorted.reduce((n, r) => n + (r.stars ?? 0), 0);
+          visible.disconnect();
+          sorted.forEach((r, i) => {
+            if (r.enriched) return;
+            list.children[i].dataset.did = r.did;
+            visible.observe(list.children[i]);
+          });
           const totals = document.getElementById("totals");
-          totals.textContent = `${sorted.length} repositories · ${stars} stars`;
+          totals.textContent = `${sorted.length} repositories`;
           totals.classList.add("enter"); // fades in once; re-adding doesn't replay
         });
       }
 
+      // One queue per host. Knots let unauthenticated clients burst 20
+      // requests, then 10/s, and answer 429 beyond that, so requests are
+      // capped per host and retried with backoff.
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const queues = new Map();
+      function queue(url) {
+        const host = new URL(url, location.href).host;
+        if (!queues.has(host)) queues.set(host, { active: 0, waiting: [] });
+        return queues.get(host);
+      }
       async function json(url) {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`${res.status} ${url}`);
-        return res.json();
+        const q = queue(url);
+        while (q.active >= 4) await new Promise((resolve) => q.waiting.push(resolve));
+        q.active++;
+        try {
+          for (let attempt = 0; ; attempt++) {
+            const res = await fetch(url);
+            if (res.status === 429 && attempt < 5) {
+              await sleep(Number(res.headers.get("retry-after")) * 1000 || 250 * 2 ** attempt);
+              continue;
+            }
+            if (!res.ok) throw new Error(`${res.status} ${url}`);
+            return await res.json();
+          }
+        } finally {
+          q.active--;
+          q.waiting.shift()?.();
+        }
       }
 
       async function listAll(base, params, key) {
@@ -407,42 +445,43 @@
         for (const p of parts) p.then(render, (err) => console.error(err));
       }
 
-      // Each hosted repo has its own DID; its name/owner live in the
-      // org.tangled.repo.manifest record the knot serves for it. Repos
-      // without a manifest have no name to show and are skipped.
-      async function localRepos() {
-        const dids = await listAll("/xrpc/com.atproto.sync.listRepos", {}, "repos");
-        await Promise.all(
-          dids.map(async ({ did }) => {
-            const q = new URLSearchParams({
-              repo: did,
-              collection: "org.tangled.repo.manifest",
-              limit: "1",
-            });
-            const { records } = await json(`/xrpc/com.atproto.repo.listRecords?${q}`);
-            const v = records[0]?.value;
-            if (!v?.declaration?.name) return;
-            const r = fromManifest(did, KNOT, v);
-            repos.set(did, r);
-            enrich(r);
-          }),
-        );
-      }
+      // The Tangled API lists all of the owner's repos with their manifests
+      // in one request; the knot lists the repo DIDs it hosts. Only repos the
+      // API doesn't know yet (just created, or owned by someone else) cost a
+      // per-repo manifest lookup on the knot, and only repos on other knots a
+      // lookup of their knot.
+      async function loadRepos() {
+        const [hosted, owned] = await Promise.all([
+          listAll("/xrpc/com.atproto.sync.listRepos", {}, "repos")
+            .then((list) => new Set(list.map((repo) => repo.did))),
+          listAll(`${API}/org.tangled.repo.listRepos`, { subject: OWNER }, "items")
+            .catch((err) => (console.error(err), [])),
+        ]);
+        const elsewhere = [];
+        for (const { uri, value } of owned) {
+          const did = uri.split("/")[2];
+          if (!value?.declaration?.name) continue;
+          if (hosted.has(did)) repos.set(did, fromManifest(did, KNOT, value));
+          else elsewhere.push({ did, value });
+        }
+        render();
 
-      async function remoteRepos() {
-        const items = await listAll(`${API}/org.tangled.repo.listRepos`, { subject: OWNER }, "items");
-        await Promise.all(
-          items.map(async ({ uri, value }) => {
-            const did = uri.split("/")[2];
-            if (repos.has(did) || !value?.declaration?.name) return;
-            const { knot } = await json(`${API}/org.tangled.repo.getRepoByRepoDid?${new URLSearchParams({ repoDid: did })}`);
-            if (!knot || knot === KNOT || repos.has(did)) return;
-            const r = fromManifest(did, knot, value);
-            repos.set(did, r);
-            enrich(r);
+        const unknown = [...hosted].filter((did) => !repos.has(did));
+        await Promise.all([
+          ...unknown.map(async (did) => {
+            const q = new URLSearchParams({ repo: did, collection: "org.tangled.repo.manifest", limit: "1" });
+            const v = (await json(`/xrpc/com.atproto.repo.listRecords?${q}`)).records[0]?.value;
+            if (!v?.declaration?.name) return; // no name to show
+            repos.set(did, fromManifest(did, KNOT, v));
             render();
           }),
-        );
+          ...elsewhere.map(async ({ did, value }) => {
+            const { knot } = await json(`${API}/org.tangled.repo.getRepoByRepoDid?${new URLSearchParams({ repoDid: did })}`);
+            if (!knot) return;
+            repos.set(did, fromManifest(did, knot, value));
+            render();
+          }),
+        ].map((p) => p.catch((err) => console.error(err))));
       }
 
       // DID -> handle, resolved once per owner via plc.directory; cards use
@@ -468,15 +507,8 @@
       }
 
       (async () => {
-        const remote = remoteRepos(); // runs alongside; cards appear as they resolve
         try {
-          await localRepos();
-          render();
-        } catch (err) {
-          console.error(err);
-        }
-        try {
-          await remote;
+          await loadRepos();
         } catch (err) {
           console.error(err);
         }
