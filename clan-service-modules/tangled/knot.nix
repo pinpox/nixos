@@ -47,6 +47,9 @@
       atproto.plc_directory = "https://plc.directory";
       contact.email = settings.contactEmail;
       lfs.store_path = "/var/lib/knot/lfs";
+      # SHA-1 so repos can be mirrored from (and pushed to) GitHub; SHA-256
+      # repos can't exchange history with SHA-1 hosts. Only affects new repos.
+      git.object_format = "sha1";
       homepage.path = "${pkgs.replaceVars ./homepage.html {
         inherit (settings) owner host handle;
         sshPort = toString settings.sshPort;

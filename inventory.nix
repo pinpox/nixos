@@ -119,7 +119,10 @@ in
       module.input = "self";
       module.name = "@pinpox/tangled";
       # Must be verified once via the appview UI (/settings/knots).
-      roles.knot.machines.clementine.settings.host = "knot.pablo.tools";
+      roles.knot.machines.clementine.settings = {
+        host = "knot.pablo.tools";
+        mirror.enable = true;
+      };
     };
 
     # Collects all "endpoint" exports from all services and generates a file

@@ -63,6 +63,42 @@
             default = "mail@pablo.tools";
             description = "Operator contact email advertised by the knot.";
           };
+          mirror = {
+            enable = lib.mkEnableOption ''
+              mirroring the public, non-fork GitHub repositories of
+              `githubUser` onto this knot. New GitHub repositories are picked
+              up automatically. Needs an atproto app password (clan vars
+              prompt) and creates repos as `owner`
+            '';
+            githubUser = lib.mkOption {
+              type = lib.types.str;
+              default = "pinpox";
+              description = "GitHub user whose public repositories are mirrored.";
+            };
+            interval = lib.mkOption {
+              type = lib.types.str;
+              default = "2min";
+              description = ''
+                Time between checks. Each check is one GitHub API request
+                (usually a 304); unauthenticated requests are limited to 60 per
+                hour, 304s included.
+              '';
+            };
+            forks = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+              example = [ "rio" ];
+              description = ''
+                Forks to mirror anyway. Forks are skipped by default, since
+                most only exist for a one-off pull request.
+              '';
+            };
+            exclude = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+              description = "Repositories never to mirror.";
+            };
+          };
         };
       };
 
@@ -74,7 +110,12 @@
       }:
       {
         exports = mkExports { endpoints.hosts = [ settings.host ]; };
-        nixosModule = import ./knot.nix { inherit settings; };
+        nixosModule = {
+          imports = [
+            (import ./knot.nix { inherit settings; })
+            (import ./mirror.nix { inherit settings; })
+          ];
+        };
       };
   };
 }
