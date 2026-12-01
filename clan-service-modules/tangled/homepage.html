@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>projects · pinpox</title>
+    <link rel="preconnect" href="https://api.tangled.org" crossorigin />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#f4f4f1, #181a1d);
+        --cell: light-dark(#fbfbf9, #1f2226);
+        --cell-hover: light-dark(#ffffff, #262a2f);
+        --fg: light-dark(#111111, #e4e7eb);
+        --muted: light-dark(#76766f, #8a919a);
+        --line: light-dark(#dcdcd6, #30353b);
+        --accent: light-dark(#0d8f8f, #2dd4c4);
+        --mono: "JetBrains Mono", "Iosevka", ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      * { box-sizing: border-box; }
+      html { background: var(--bg); }
+      body {
+        margin: 0;
+        color: var(--fg);
+        font: 13.5px/1.6 var(--mono);
+        -webkit-font-smoothing: antialiased;
+      }
+      a { color: inherit; text-decoration: none; }
+      ::selection { background: var(--accent); color: var(--bg); }
+      .wrap {
+        max-width: 72rem; min-height: 100vh; margin: 0 auto; padding: 4rem 1.5rem 2rem;
+        display: flex; flex-direction: column;
+      }
+
+      header {
+        display: flex; align-items: center; gap: 1.5rem;
+        padding-bottom: 2rem; margin-bottom: 2rem;
+        border-bottom: 1px solid var(--line);
+      }
+      .logo { flex: none; width: 4.5rem; height: 4.5rem; }
+      .logo svg { width: 100%; height: 100%; display: block; }
+      @media (prefers-color-scheme: dark) { .logo { filter: invert(1); } }
+      header h1 { margin: 0; font-size: 2rem; line-height: 1.1; font-weight: 700; letter-spacing: -.03em; }
+      header h1::after { content: "_"; color: var(--accent); animation: blink 1.2s steps(1) infinite; }
+      @keyframes blink { 50% { opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) { header h1::after { animation: none; } }
+      .summary { margin-top: .35rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0 .9rem; }
+      .summary a:hover { color: var(--accent); }
+
+      /* Cells are outlined (not bordered) so the outline sits outside the
+         cell; the 1px grid padding keeps the outer edges visible. */
+      #repos {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+        gap: .9rem;
+        list-style: none; margin: 0; padding: 1px;
+      }
+      .card, .placeholder { outline: 1px solid var(--line); }
+      .card {
+        position: relative;
+        display: flex; flex-direction: column; gap: .8rem;
+        padding: 1.4rem 1.3rem 1.1rem;
+        background: var(--cell);
+        transition: background .12s;
+      }
+      .card:hover { background: var(--cell-hover); }
+      /* The title link covers the whole card; controls inside sit above it. */
+      .title::after { content: ""; position: absolute; inset: 0; }
+      .card .clone, .card a.stat { position: relative; z-index: 1; }
+      .card::before {
+        content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px;
+        background: var(--accent); transform: scaleY(0); transform-origin: top;
+        transition: transform .18s ease-out;
+      }
+      .card:hover::before { transform: scaleY(1); }
+      .langbar { position: absolute; left: 0; right: 0; top: 0; display: flex; height: 3px; }
+      .langbar span { display: block; height: 100%; }
+
+      .card-head { display: flex; align-items: baseline; gap: .75rem; min-width: 0; }
+      .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.05rem; }
+      .title .owner { color: var(--muted); }
+      .title .name { font-weight: 700; }
+      .card:hover .title .name { color: var(--accent); }
+      .badge {
+        margin-left: auto; flex: none;
+        font-size: .68rem; text-transform: uppercase; letter-spacing: .08em;
+        color: var(--muted);
+      }
+      .badge.here { color: var(--accent); }
+      .desc { margin: 0; flex: 1; }
+      .desc.empty { color: var(--muted); }
+      .topics { display: flex; flex-wrap: wrap; gap: .2rem .8rem; font-size: .78rem; color: var(--muted); }
+      .topic::before { content: "#"; color: var(--accent); }
+      .langs { display: flex; flex-wrap: wrap; gap: .1rem .9rem; font-size: .78rem; color: var(--muted); }
+      .lang { display: inline-flex; align-items: center; gap: .4rem; }
+      .sq { width: .55rem; height: .55rem; display: inline-block; }
+
+      .clone { display: flex; flex-direction: column; gap: .4rem; font-size: .72rem; }
+      .clone button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+      .tabs { display: flex; align-self: flex-start; border: 1px solid var(--line); }
+      .tabs button { padding: .15rem .65rem; color: var(--muted); }
+      .tabs button + button { border-left: 1px solid var(--line); }
+      .tabs button:hover { color: var(--fg); }
+      .tabs button[aria-pressed="true"] { color: var(--fg); background: var(--bg); font-weight: 700; box-shadow: inset 0 -2px 0 var(--accent); }
+      .box { display: flex; align-items: stretch; border: 1px solid var(--line); background: var(--bg); }
+      .box .url { flex: 1; min-width: 0; text-align: left; padding: .35rem .55rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: copy; }
+      .box .copy { flex: none; display: flex; align-items: center; padding: 0 .55rem; color: var(--muted); border-left: 1px solid var(--line); }
+      .box .copy svg { width: 14px; height: 14px; fill: currentColor; }
+      .box:hover { border-color: var(--accent); }
+      .box:hover .copy, .box.copied .copy, .box.copied .url { color: var(--accent); }
+      .box:hover .copy { border-color: var(--accent); }
+
+      .stats { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.1rem; font-size: .78rem; color: var(--muted); }
+      .stat { display: inline-flex; align-items: center; gap: .35rem; }
+      a.stat:hover { color: var(--accent); }
+      .stat svg { width: 13px; height: 13px; fill: currentColor; }
+      .updated { margin-left: auto; }
+      .placeholder { background: var(--cell); padding: 1.3rem; color: var(--muted); grid-column: 1 / -1; }
+
+      footer { margin-top: auto; padding-top: 3rem; text-align: center; font-size: .8rem; color: var(--muted); }
+      footer a:hover { color: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="logo" aria-hidden="true">@logo@</div>
+        <div>
+          <h1>projects</h1>
+          <div class="summary">
+            <a id="owner" href="https://tangled.org/@owner@">@pinpox</a>
+            <span id="totals"></span>
+          </div>
+        </div>
+      </header>
+
+      <ul id="repos"><li class="placeholder">loading…</li></ul>
+      <noscript>
+        <p>Browse them on <a href="https://tangled.org/@owner@">tangled.org</a>.</p>
+      </noscript>
+
+      <footer>
+        <a href="https://pablo.tools">pablo.tools</a> ·
+        <a href="https://pinpox.com/">pinpox.com</a> ·
+        <a href="https://tangled.org">tangled</a>
+      </footer>
+    </div>
+
+    <script>
+      // Repos hosted here come from this knot's own XRPC endpoint (same
+      // origin, fast) and are shown first. Repos on other knots, plus stars,
+      // forks, issues and pulls, come from the Tangled API (bobbin);
+      // languages and last-push times from each repo's knot. All of that is
+      // filled in as it arrives.
+      const OWNER = "@owner@";
+      const KNOT = "@host@";
+      const KNOT_SSH_PORT = "@sshPort@";
+      const API = "https://api.tangled.org/xrpc";
+      const list = document.getElementById("repos");
+      const repos = new Map(); // repo DID -> repo info
+      // Clone protocol shown on the cards; switching it on one switches all.
+      let cloneProto = localStorage.getItem("cloneProto") === "https" ? "https" : "ssh";
+
+      const LANG_COLORS = {
+        Nix: "#7e7eff", Go: "#00add8", Rust: "#dea584", Python: "#3572a5",
+        JavaScript: "#f1e05a", TypeScript: "#3178c6", Shell: "#89e051",
+        Lua: "#000080", C: "#555555", "C++": "#f34b7d", HTML: "#e34c26",
+        CSS: "#663399", SCSS: "#c6538c", Svelte: "#ff3e00", Vue: "#41b883",
+        Java: "#b07219", Kotlin: "#a97bff", Ruby: "#701516", PHP: "#4f5d95",
+        Haskell: "#5e5086", Zig: "#ec915c", Elixir: "#6e4a7e", Dart: "#00b4ab",
+        Swift: "#f05138", Makefile: "#427819", Dockerfile: "#384d54",
+        Markdown: "#083fa1", "Vim Script": "#199f4b", "Emacs Lisp": "#c065db",
+        Templ: "#e5c07b", Just: "#384d54", Typst: "#239dad", TeX: "#3d6117",
+      };
+      const langColor = (name) => LANG_COLORS[name] ?? "#9ca3af";
+
+      const ICONS = {
+        star: "M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z",
+        fork: "M5 5.372v.878c0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75v-.878a2.25 2.25 0 1 1 1.5 0v.878a2.25 2.25 0 0 1-2.25 2.25h-1.5v2.128a2.251 2.251 0 1 1-1.5 0V8.5h-1.5A2.25 2.25 0 0 1 3.5 6.25v-.878a2.25 2.25 0 1 1 1.5 0ZM5 3.25a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Zm6.75.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm-3 8.75a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Z",
+        issue: "M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z",
+        pull: "M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z",
+        link: "m7.775 3.275 1.25-1.25a3.5 3.5 0 1 1 4.95 4.95l-2.5 2.5a3.5 3.5 0 0 1-4.95 0 .751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018 1.998 1.998 0 0 0 2.83 0l2.5-2.5a2.002 2.002 0 0 0-2.83-2.83l-1.25 1.25a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042Zm-4.69 9.64a1.998 1.998 0 0 0 2.83 0l1.25-1.25a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042l-1.25 1.25a3.5 3.5 0 1 1-4.95-4.95l2.5-2.5a3.5 3.5 0 0 1 4.95 0 .751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018 1.998 1.998 0 0 0-2.83 0l-2.5 2.5a1.998 1.998 0 0 0 0 2.83Z",
+        copy: "M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25ZM5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z",
+        check: "M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z",
+      };
+
+      function el(tag, attrs = {}, ...children) {
+        const node = document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs)) {
+          if (v == null) continue;
+          if (k === "class") node.className = v;
+          else if (k === "text") node.textContent = v;
+          else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+          else node.setAttribute(k, v);
+        }
+        node.append(...children.filter((c) => c != null));
+        return node;
+      }
+
+      function icon(name) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 16 16");
+        svg.setAttribute("aria-hidden", "true");
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", ICONS[name]);
+        svg.append(path);
+        return svg;
+      }
+
+      function ago(iso) {
+        const s = (Date.now() - new Date(iso)) / 1000;
+        const units = [["year", 31536000], ["month", 2592000], ["week", 604800],
+                       ["day", 86400], ["hour", 3600], ["minute", 60]];
+        const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+        for (const [unit, secs] of units) {
+          if (s >= secs) return rtf.format(-Math.floor(s / secs), unit);
+        }
+        return "just now";
+      }
+
+      function card(r) {
+        const owner = handles.get(r.owner) ?? r.owner;
+        const path = `${owner}/${encodeURIComponent(r.name)}`;
+        const page = `https://tangled.org/${path}`;
+        const here = r.knot === KNOT;
+
+        const head = el("div", { class: "card-head" },
+          el("a", { class: "title", href: page, title: `${owner}/${r.name}` },
+            r.owner === OWNER ? null : el("span", { class: "owner", text: `${owner} / ` }),
+            el("span", { class: "name", text: r.name })),
+          el("span", { class: here ? "badge here" : "badge", text: here ? "this knot" : r.knot, title: r.knot }),
+        );
+
+        const desc = el("p", {
+          class: r.description ? "desc" : "desc empty",
+          text: r.description || "// no description",
+        });
+
+        const topics = r.topics?.length
+          ? el("div", { class: "topics" }, ...r.topics.map((t) => el("span", { class: "topic", text: t })))
+          : null;
+
+        let bar = null;
+        let langs = null;
+        if (r.languages?.length) {
+          const total = r.languages.reduce((n, l) => n + l.size, 0) || 1;
+          bar = el("div", { class: "langbar", title: r.languages.map((l) => `${l.name} ${l.percentage}%`).join(", ") },
+            ...r.languages.map((l) =>
+              el("span", { style: `width:${(100 * l.size) / total}%;background:${langColor(l.name)}` })));
+          langs = el("div", { class: "langs" },
+            ...r.languages.slice(0, 4).map((l) => el("span", { class: "lang" },
+              el("span", { class: "sq", style: `background:${langColor(l.name)}` }),
+              `${l.name} ${l.percentage}%`)));
+        }
+
+        // Knots accept <owner>/<name> on both HTTPS and SSH. Our knot's SSH
+        // server has its own port; other knots are assumed to use 22.
+        const clones = {
+          https: `https://${r.knot}/${path}`,
+          ssh: here ? `ssh://git@${r.knot}:${KNOT_SSH_PORT}/${path}` : `git@${r.knot}:${path}`,
+        };
+        const url = clones[cloneProto];
+        const copyButton = el("button", { type: "button", class: "copy", title: "Copy to clipboard", "aria-label": "Copy to clipboard" }, icon("copy"));
+        const box = el("div", { class: "box" },
+          el("button", { type: "button", class: "url", text: url, title: url }),
+          copyButton);
+        // The whole box copies: the URL text and the icon button.
+        box.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(url);
+          box.classList.add("copied");
+          copyButton.replaceChildren(icon("check"));
+          setTimeout(() => {
+            box.classList.remove("copied");
+            copyButton.replaceChildren(icon("copy"));
+          }, 1200);
+        });
+        const tabs = el("div", { class: "tabs" }, ...Object.keys(clones).map((proto) =>
+          el("button", {
+            type: "button",
+            text: proto.toUpperCase(),
+            "aria-pressed": String(proto === cloneProto),
+            onclick: () => {
+              cloneProto = proto;
+              localStorage.setItem("cloneProto", proto);
+              render();
+            },
+          })));
+        const cloneRow = el("div", { class: "clone" }, tabs, box);
+
+        const stat = (name, value, title, href) =>
+          value == null ? null
+            : el(href ? "a" : "span", { class: "stat", title, href }, icon(name), String(value));
+        const stats = el("div", { class: "stats" },
+          stat("star", r.stars, "Stars", page),
+          stat("fork", r.forks, "Forks", `${page}/forks`),
+          stat("issue", r.issues, "Open issues", `${page}/issues`),
+          stat("pull", r.pulls, "Open pulls", `${page}/pulls`),
+          r.website ? el("a", { class: "stat", href: r.website, title: r.website }, icon("link"), "web") : null,
+          r.pushedAt ? el("span", { class: "updated", title: r.pushedAt, text: ago(r.pushedAt) }) : null,
+        );
+
+        return el("li", { class: "card" }, bar, head, desc, topics, langs, cloneRow, stats);
+      }
+
+      // Most-starred first, then most recently active.
+      const rank = (r) => [r.stars ?? 0, r.pushedAt ?? r.createdAt ?? ""];
+      function compare(a, b) {
+        const [sa, ta] = rank(a);
+        const [sb, tb] = rank(b);
+        return sb - sa || tb.localeCompare(ta);
+      }
+
+      let scheduled = false;
+      function render() {
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(() => {
+          scheduled = false;
+          const sorted = [...repos.values()].sort(compare);
+          if (sorted.length === 0) return;
+          list.replaceChildren(...sorted.map(card));
+          const stars = sorted.reduce((n, r) => n + (r.stars ?? 0), 0);
+          document.getElementById("totals").textContent =
+            `${sorted.length} repos · ${stars} stars`;
+        });
+      }
+
+      async function json(url) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`${res.status} ${url}`);
+        return res.json();
+      }
+
+      async function listAll(base, params, key) {
+        const out = [];
+        let cursor;
+        do {
+          const q = new URLSearchParams({ ...params, limit: "100" });
+          if (cursor) q.set("cursor", cursor);
+          const page = await json(`${base}?${q}`);
+          out.push(...page[key]);
+          cursor = page.cursor;
+        } while (cursor);
+        return out;
+      }
+
+      function fromManifest(did, knot, v) {
+        const r = {
+          did,
+          knot,
+          name: v.declaration.name,
+          owner: v.declaration.owner,
+          description: v.description,
+          website: v.website,
+          topics: v.topics,
+          createdAt: v.createdAt,
+        };
+        resolveHandle(r.owner);
+        return r;
+      }
+
+      // Fill in counts (Tangled API) and languages/last push (repo's knot).
+      // Each part updates the card on its own; failures just leave it out.
+      function enrich(r) {
+        const count = (method, extra = {}) =>
+          json(`${API}/${method}?${new URLSearchParams({ subject: r.did, ...extra })}`).then((x) => x.count);
+        const knot = r.knot === KNOT ? "/xrpc" : `https://${r.knot}/xrpc`;
+        const parts = [
+          count("org.tangled.feed.countStars").then((n) => (r.stars = n)),
+          count("org.tangled.repo.countForks").then((n) => (r.forks = n)),
+          count("org.tangled.repo.countIssues", { state: "open" }).then((n) => (r.issues = n)),
+          count("org.tangled.repo.countPulls", { status: "open" }).then((n) => (r.pulls = n)),
+          json(`${knot}/org.tangled.git.listLanguages?${new URLSearchParams({ repo: r.did })}`)
+            .then((x) => (r.languages = x.languages.filter((l) => l.size > 0))),
+          json(`${knot}/org.tangled.git.listBranches?${new URLSearchParams({ repo: r.did, limit: "100" })}`)
+            .then((x) => {
+              const times = x.branches.map((b) => b.committer?.when).filter(Boolean);
+              if (times.length) r.pushedAt = times.reduce((a, b) => (new Date(a) > new Date(b) ? a : b));
+            }),
+        ];
+        for (const p of parts) p.then(render, (err) => console.error(err));
+      }
+
+      // Each hosted repo has its own DID; its name/owner live in the
+      // org.tangled.repo.manifest record the knot serves for it. Repos
+      // without a manifest have no name to show and are skipped.
+      async function localRepos() {
+        const dids = await listAll("/xrpc/com.atproto.sync.listRepos", {}, "repos");
+        await Promise.all(
+          dids.map(async ({ did }) => {
+            const q = new URLSearchParams({
+              repo: did,
+              collection: "org.tangled.repo.manifest",
+              limit: "1",
+            });
+            const { records } = await json(`/xrpc/com.atproto.repo.listRecords?${q}`);
+            const v = records[0]?.value;
+            if (!v?.declaration?.name) return;
+            const r = fromManifest(did, KNOT, v);
+            repos.set(did, r);
+            enrich(r);
+          }),
+        );
+      }
+
+      async function remoteRepos() {
+        const items = await listAll(`${API}/org.tangled.repo.listRepos`, { subject: OWNER }, "items");
+        await Promise.all(
+          items.map(async ({ uri, value }) => {
+            const did = uri.split("/")[2];
+            if (repos.has(did) || !value?.declaration?.name) return;
+            const { knot } = await json(`${API}/org.tangled.repo.getRepoByRepoDid?${new URLSearchParams({ repoDid: did })}`);
+            if (!knot || knot === KNOT || repos.has(did)) return;
+            const r = fromManifest(did, knot, value);
+            repos.set(did, r);
+            enrich(r);
+            render();
+          }),
+        );
+      }
+
+      // DID -> handle, resolved once per owner via plc.directory; cards use
+      // the DID until the handle arrives.
+      const handles = new Map();
+      const resolving = new Map();
+      function resolveHandle(did) {
+        if (!did.startsWith("did:plc:")) return Promise.resolve(did);
+        if (!resolving.has(did)) {
+          resolving.set(did, json(`https://plc.directory/${did}`).then((doc) => {
+            const handle = (doc.alsoKnownAs ?? [])
+              .find((aka) => aka.startsWith("at://"))
+              ?.slice("at://".length);
+            if (handle) {
+              handles.set(did, handle);
+              render();
+            }
+            return handle ?? did;
+          }).catch((err) => (console.error(err), did)));
+        }
+        return resolving.get(did);
+      }
+
+      (async () => {
+        resolveHandle(OWNER).then((h) => {
+          const owner = document.getElementById("owner");
+          owner.textContent = `@${h}`;
+          owner.href = `https://tangled.org/${h}`;
+        });
+        const remote = remoteRepos(); // runs alongside; cards appear as they resolve
+        try {
+          await localRepos();
+          render();
+        } catch (err) {
+          console.error(err);
+        }
+        try {
+          await remote;
+        } catch (err) {
+          console.error(err);
+        }
+        if (repos.size === 0) {
+          list.replaceChildren(el("li", { class: "placeholder" },
+            "Nothing to show here; see ",
+            el("a", { href: `https://tangled.org/${OWNER}`, text: "tangled.org" }), "."));
+        }
+      })();
+    </script>
+  </body>
+</html>

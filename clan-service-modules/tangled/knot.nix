@@ -22,6 +22,20 @@
     enable = true;
     # Opens sshPort; the HTTP surface is loopback-only behind Caddy.
     openFirewall = true;
+    # tangled's fenix toolchain links with its bundled rust-lld, bypassing the
+    # Nix ld wrapper, so knot-server gets no RUNPATH for the now dynamically
+    # linked system libzstd/aws-lc and fails to start (and to validate config).
+    # TODO: remove once tangled links knot-server with the Nix linker.
+    package = tangled.packages.${pkgs.stdenv.hostPlatform.system}.knot-rs.overrideAttrs (old: {
+      postFixup = (old.postFixup or "") + ''
+        patchelf --add-rpath ${
+          pkgs.lib.makeLibraryPath [
+            pkgs.zstd
+            pkgs.aws-lc
+          ]
+        } $out/bin/knot-server
+      '';
+    });
     environmentFile = config.clan.core.vars.generators."tangled-knot".files.envfile.path;
     settings = {
       server = {
@@ -33,6 +47,11 @@
       atproto.plc_directory = "https://plc.directory";
       contact.email = settings.contactEmail;
       lfs.store_path = "/var/lib/knot/lfs";
+      homepage.path = "${pkgs.replaceVars ./homepage.html {
+        inherit (settings) owner host;
+        sshPort = toString settings.sshPort;
+        logo = builtins.readFile ../../modules/pinpox-web/page/logo.svg;
+      }}";
       # Caddy replaces X-Forwarded-For with the client address.
       xrpc = {
         trusted_proxy_header = "x-forwarded-for";
