@@ -171,7 +171,9 @@
       const list = document.getElementById("repos");
       const repos = new Map(); // repo DID -> repo info
       // Clone protocol shown on the cards; switching it on one switches all.
-      let cloneProto = localStorage.getItem("cloneProto") === "https" ? "https" : "ssh";
+      // HTTPS by default: the knot only allows SSH with a key published on a
+      // Tangled account, so anonymous visitors can't clone over SSH.
+      let cloneProto = localStorage.getItem("cloneProto") === "ssh" ? "ssh" : "https";
 
       const LANG_COLORS = {
         Nix: "#7e7eff", Go: "#00add8", Rust: "#dea584", Python: "#3572a5",
