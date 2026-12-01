@@ -109,7 +109,7 @@
       environment = {
         OPENCROW_MATRIX_HOMESERVER = "https://matrix.pinpox.com";
         OPENCROW_MATRIX_USER_ID = "@kitchen:pinpox.com";
-        OPENCROW_ALLOWED_USERS = "@pinpox:matrix.org";
+        OPENCROW_ALLOWED_USERS = "@pinpox:matrix.org,@lislon22:matrix.org";
       };
     };
     roles.default.extraModules = [
