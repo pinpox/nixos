@@ -80,15 +80,22 @@ def describe(did):
 def main():
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
     fresh = {}
-    changed = 0
+    changed = failed = 0
     for repo in list_repos():
         did, rev = repo["did"], repo.get("rev")
         cached = state.get(did)
         if cached and cached["rev"] == rev and time.time() - cached.get("checked", 0) < MAX_AGE:
             fresh[did] = cached
             continue
-        fresh[did] = {"rev": rev, "checked": time.time(), "repo": describe(did)}
-        changed += 1
+        try:
+            fresh[did] = {"rev": rev, "checked": time.time(), "repo": describe(did)}
+            changed += 1
+        except (OSError, RuntimeError, ValueError) as err:
+            # Keep what we had (stale rev, so it is retried next run).
+            print(f"{did}: {err}", flush=True)
+            failed += 1
+            if cached:
+                fresh[did] = cached
     if changed or set(fresh) != set(state) or not OUT.exists():
         repos = [entry["repo"] for entry in fresh.values() if entry["repo"]]
         tmp = OUT.with_suffix(".tmp")
@@ -96,7 +103,7 @@ def main():
         tmp.chmod(0o644)
         tmp.replace(OUT)
         STATE.write_text(json.dumps(fresh))
-    print(f"{len(fresh)} repos, {changed} refreshed", flush=True)
+    print(f"{len(fresh)} repos, {changed} refreshed, {failed} failed", flush=True)
 
 
 if __name__ == "__main__":

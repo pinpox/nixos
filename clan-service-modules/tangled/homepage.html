@@ -53,6 +53,7 @@
       #repos {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+        grid-auto-rows: 1fr; /* every row as tall as the tallest: all cards one size */
         gap: .9rem;
         list-style: none; margin: 0; padding: 1px;
       }
@@ -92,9 +93,11 @@
         color: var(--muted);
       }
       .badge.here { color: var(--accent); }
-      .desc { margin: 0; flex: 1; }
+      /* At most three lines, so one long description doesn't stretch every card. */
+      .desc { margin: 0; flex: 1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
       .desc.empty { color: var(--muted); }
-      .topics { display: flex; flex-wrap: wrap; gap: .2rem .8rem; font-size: .78rem; color: var(--muted); }
+      /* One line, always present (empty if the repo has none). */
+      .topics { display: flex; gap: .8rem; min-height: 1.6em; margin-top: -.5rem; overflow: hidden; white-space: nowrap; font-size: .78rem; color: var(--muted); }
       .topic::before { content: "#"; color: var(--accent); }
       /* Always present (one line) so the card doesn't grow when languages load. */
       .langs { display: flex; gap: .9rem; min-height: 1.6em; overflow: hidden; white-space: nowrap; font-size: .78rem; color: var(--muted); }
@@ -243,9 +246,8 @@
           text: r.description || "// no description",
         });
 
-        const topics = r.topics?.length
-          ? el("div", { class: "topics" }, ...r.topics.map((t) => el("span", { class: "topic", text: t })))
-          : null;
+        const topics = el("div", { class: "topics" },
+          ...(r.topics ?? []).map((t) => el("span", { class: "topic", text: t })));
 
         const bar = el("div", { class: "langbar" });
         const langs = el("div", { class: "langs" });
@@ -306,7 +308,7 @@
           el("span", { class: "updated", title: updated(r), text: updated(r) ? ago(updated(r)) : "" }),
         );
 
-        return el("li", { class: "card" }, bar, head, desc, topics, langs, cloneRow, stats);
+        return el("li", { class: "card" }, bar, head, topics, desc, langs, cloneRow, stats);
       }
 
       // Newest first. Repos without commits count from their creation.
