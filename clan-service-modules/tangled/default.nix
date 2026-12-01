@@ -27,6 +27,16 @@
             description = "Public hostname (fronted by Caddy).";
             example = "knot.example.com";
           };
+          redirectFrom = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            example = [ "git.example.com" ];
+            description = ''
+              Extra hostnames that redirect to `host`. The knot itself must
+              keep `host`: it is its did:web identity, and every repo's DID
+              document points at it. DNS for these names is not managed here.
+            '';
+          };
           owner = lib.mkOption {
             type = lib.types.str;
             default = "did:plc:y6qbagc23y773kp5emhsaoo3";

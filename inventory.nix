@@ -121,6 +121,7 @@ in
       # Must be verified once via the appview UI (/settings/knots).
       roles.knot.machines.clementine.settings = {
         host = "knot.pablo.tools";
+        redirectFrom = [ "git.pablo.tools" ];
         mirror.enable = true;
       };
     };

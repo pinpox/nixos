@@ -69,10 +69,19 @@
     enable = true;
     # Caddy auto-handles WebSocket upgrades for the /events endpoint.
     # Paths with their own `handle` (index.nix: /repos.json) win over this.
-    virtualHosts."${settings.host}".extraConfig = ''
-      handle {
-        reverse_proxy 127.0.0.1:${toString settings.port}
-      }
-    '';
+    virtualHosts = {
+      "${settings.host}".extraConfig = ''
+        handle {
+          reverse_proxy 127.0.0.1:${toString settings.port}
+        }
+      '';
+    }
+    # Temporary (302) so browsers don't cache it, in case an alias ever
+    # serves the knot itself.
+    // pkgs.lib.genAttrs settings.redirectFrom (_: {
+      extraConfig = ''
+        redir https://${settings.host}{uri} 302
+      '';
+    });
   };
 }
