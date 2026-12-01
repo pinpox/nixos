@@ -222,7 +222,7 @@
         const s = (Date.now() - new Date(iso)) / 1000;
         const units = [["year", 31536000], ["month", 2592000], ["week", 604800],
                        ["day", 86400], ["hour", 3600], ["minute", 60]];
-        const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "narrow" });
+        const rtf = new Intl.RelativeTimeFormat("en", { numeric: "always", style: "narrow" });
         for (const [unit, secs] of units) {
           if (s >= secs) return rtf.format(-Math.floor(s / secs), unit);
         }
@@ -306,16 +306,17 @@
           stat("issue", r.issues, "Open issues", `${page}/issues`),
           stat("pull", r.pulls, "Open pulls", `${page}/pulls`),
           r.website ? el("a", { class: "stat", href: r.website, title: r.website, "aria-label": "Website" }, icon("link")) : null,
-          el("span", { class: "updated", title: updated(r), text: updated(r) ? ago(updated(r)) : "" }),
+          el("span", { class: "updated", title: r.pushedAt, text: r.pushedAt ? ago(r.pushedAt) : "no commits" }),
         );
 
         return el("li", { class: "card" }, bar, head, topics, desc, langs, cloneRow, stats);
       }
 
-      // Newest first. Repos without commits count from their creation.
-      const updated = (r) => r.pushedAt ?? r.createdAt ?? "";
+      // Newest commit first. Repos without commits (e.g. a mirror whose first
+      // push hasn't happened yet) go last: their creation time says nothing
+      // about the project.
       const compare = (a, b) =>
-        (Date.parse(updated(b)) || 0) - (Date.parse(updated(a)) || 0) || a.name.localeCompare(b.name);
+        (Date.parse(b.pushedAt) || 0) - (Date.parse(a.pushedAt) || 0) || a.name.localeCompare(b.name);
 
       // Stats load only for cards near the viewport. Cards are rebuilt on
       // every render, so the observer is re-attached each time.
