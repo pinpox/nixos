@@ -51,6 +51,8 @@
         inherit (settings) owner host;
         sshPort = toString settings.sshPort;
         logo = builtins.readFile ../../modules/pinpox-web/page/logo.svg;
+        # Same favicon as pinpox.com, inlined: the knot serves only this page.
+        favicon = "data:image/svg+xml,${pkgs.lib.escapeURL (builtins.readFile ../../modules/pinpox-web/page/favicon.svg)}";
       }}";
       # Caddy replaces X-Forwarded-For with the client address.
       xrpc = {
