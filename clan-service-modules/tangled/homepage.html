@@ -119,11 +119,12 @@
       .box:hover .copy, .box.copied .copy, .box.copied .url { color: var(--accent); }
       .box:hover .copy { border-color: var(--accent); }
 
-      .stats { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.1rem; font-size: .78rem; color: var(--muted); }
+      /* One line: counts on the left, last update pushed to the right. */
+      .stats { display: flex; align-items: center; gap: .9rem; white-space: nowrap; font-size: .78rem; color: var(--muted); }
       .stat { display: inline-flex; align-items: center; gap: .35rem; }
       a.stat:hover { color: var(--accent); }
       .stat svg { width: 13px; height: 13px; fill: currentColor; }
-      .updated { margin-left: auto; }
+      .updated { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
       .placeholder { background: var(--cell); padding: 1.3rem; color: var(--muted); grid-column: 1 / -1; }
 
       footer { margin-top: auto; padding-top: 3rem; text-align: center; font-size: .8rem; color: var(--muted); }
@@ -221,7 +222,7 @@
         const s = (Date.now() - new Date(iso)) / 1000;
         const units = [["year", 31536000], ["month", 2592000], ["week", 604800],
                        ["day", 86400], ["hour", 3600], ["minute", 60]];
-        const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+        const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "narrow" });
         for (const [unit, secs] of units) {
           if (s >= secs) return rtf.format(-Math.floor(s / secs), unit);
         }
@@ -304,7 +305,7 @@
           stat("fork", r.forks, "Forks", `${page}/forks`),
           stat("issue", r.issues, "Open issues", `${page}/issues`),
           stat("pull", r.pulls, "Open pulls", `${page}/pulls`),
-          r.website ? el("a", { class: "stat", href: r.website, title: r.website }, icon("link"), "web") : null,
+          r.website ? el("a", { class: "stat", href: r.website, title: r.website, "aria-label": "Website" }, icon("link")) : null,
           el("span", { class: "updated", title: updated(r), text: updated(r) ? ago(updated(r)) : "" }),
         );
 
