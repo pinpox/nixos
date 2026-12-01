@@ -77,7 +77,8 @@
         transition: transform .18s ease-out;
       }
       .card:hover::before { transform: scaleY(1); }
-      .langbar { position: absolute; left: 0; right: 0; top: 0; display: flex; height: 3px; }
+      /* Grey when the repo has no detected languages (or they haven't loaded). */
+      .langbar { position: absolute; left: 0; right: 0; top: 0; display: flex; height: 3px; background: var(--line); }
       .langbar span { display: block; height: 100%; }
 
       .card-head { display: flex; align-items: baseline; gap: .75rem; min-width: 0; }
@@ -246,13 +247,13 @@
           ? el("div", { class: "topics" }, ...r.topics.map((t) => el("span", { class: "topic", text: t })))
           : null;
 
-        let bar = null;
+        const bar = el("div", { class: "langbar" });
         const langs = el("div", { class: "langs" });
         if (r.languages?.length) {
           const total = r.languages.reduce((n, l) => n + l.size, 0) || 1;
-          bar = el("div", { class: "langbar", title: r.languages.map((l) => `${l.name} ${l.percentage}%`).join(", ") },
-            ...r.languages.map((l) =>
-              el("span", { style: `width:${(100 * l.size) / total}%;background:${langColor(l.name)}` })));
+          bar.title = r.languages.map((l) => `${l.name} ${l.percentage}%`).join(", ");
+          bar.append(...r.languages.map((l) =>
+            el("span", { style: `width:${(100 * l.size) / total}%;background:${langColor(l.name)}` })));
           langs.append(...r.languages.slice(0, 3).map((l) => el("span", { class: "lang" },
             el("span", { class: "sq", style: `background:${langColor(l.name)}` }),
             `${l.name} ${l.percentage}%`)));
