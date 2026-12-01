@@ -65,6 +65,9 @@
         transition: background .12s;
       }
       .card:hover { background: var(--cell-hover); }
+      .card.enter { animation: card-in 160ms ease-out both; }
+      @keyframes card-in { from { opacity: 0; transform: translateY(4px); } }
+      @media (prefers-reduced-motion: reduce) { .card.enter { animation: none; } }
       /* The title link covers the whole card; controls inside sit above it. */
       .title::after { content: ""; position: absolute; inset: 0; }
       .card .clone, .card a.stat { position: relative; z-index: 1; }
@@ -311,15 +314,33 @@
         return sb - sa || tb.localeCompare(ta);
       }
 
+      // Cards are rebuilt on every update, so remember when each card's
+      // fade-in started; a rebuilt card resumes its animation (negative
+      // delay) instead of restarting or popping in. New cards that show up in
+      // the same frame are staggered.
+      const FADE_MS = 160;
+      const STAGGER_MS = 35;
+      const fadeStart = new Map(); // repo DID -> performance.now() of fade start
+
       let scheduled = false;
       function render() {
         if (scheduled) return;
         scheduled = true;
-        requestAnimationFrame(() => {
+        requestAnimationFrame((now) => {
           scheduled = false;
           const sorted = [...repos.values()].sort(compare);
           if (sorted.length === 0) return;
-          list.replaceChildren(...sorted.map(card));
+          let fresh = 0;
+          list.replaceChildren(...sorted.map((r) => {
+            const li = card(r);
+            if (!fadeStart.has(r.did)) fadeStart.set(r.did, now + STAGGER_MS * fresh++);
+            const offset = fadeStart.get(r.did) - now;
+            if (offset > -FADE_MS) {
+              li.classList.add("enter");
+              li.style.animationDelay = `${offset}ms`;
+            }
+            return li;
+          }));
           const stars = sorted.reduce((n, r) => n + (r.stars ?? 0), 0);
           document.getElementById("totals").textContent =
             `${sorted.length} repos · ${stars} stars`;
