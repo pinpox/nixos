@@ -23,7 +23,9 @@ in
         "*" = {
           CertificateFile = [ "${./yubikey-ssh-cert.pub}" ];
           ForwardAgent = "no";
-          ServerAliveInterval = 0;
+          # Keepalives let a ControlMaster notice a dead connection and exit,
+          # instead of hanging every multiplexed session (e.g. `nix copy`).
+          ServerAliveInterval = 15;
           ServerAliveCountMax = 3;
           Compression = "no";
           AddKeysToAgent = "yes";
