@@ -137,7 +137,8 @@ class Atproto:
             self._session, self._created = body["accessJwt"], now()
         return self._session
 
-    def service_auth(self, lxm, ttl=600):
+    # Knots reject service tokens that live longer than 300 s.
+    def service_auth(self, lxm, ttl=240):
         query = urllib.parse.urlencode({"aud": KNOT_DID, "lxm": lxm, "exp": int(now()) + ttl})
         status, _, body = http("GET", f"{self.pds()}/xrpc/com.atproto.server.getServiceAuth?{query}",
                                headers={"Authorization": f"Bearer {self.token()}"})
