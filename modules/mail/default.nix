@@ -80,7 +80,9 @@ let
         # every 90 days using date-based selectors (v1-rsa-<date>) - each
         # rotation would silently invalidate the DKIM TXT records published in
         # DNS and break outbound signing. Manual keeps the current keypair
-        # (RSA + Ed25519) forever, so the DNS records stay valid.
+        # (RSA + Ed25519) forever, so the DNS records stay valid. Manual never
+        # creates keys, so the reconciler generates them once for any domain
+        # that has none.
         dkimManagement."@type" = "Manual";
       }
       // optionalAttrs (d.catchAll != null) { catchAllAddress = d.catchAll; }
@@ -809,6 +811,28 @@ in
             fi
           fi
 
+          # DKIM keys for domains that have none yet (Manual management never
+          # generates them, and a key cannot live in the plan: it is a secret).
+          # Created once, in the stored-key DB only; publish the records from
+          # the domain's DNS zone in the admin UI afterwards.
+          sigs="$(stalwart-cli query DkimSignature --json)"
+          doms="$(stalwart-cli query Domain --json)"
+          day="$(date -u +%Y%m%d)"
+          for name in ${escapeShellArgs (attrNames cfg.domains)}; do
+            did="$(jq -r --arg n "$name" 'select(.name == $n) | .id' <<<"$doms")"
+            [ -n "$did" ] || continue
+            jq -e --arg d "$did" 'select(.domainId == $d)' <<<"$sigs" >/dev/null && continue
+            echo "generating DKIM keys for $name"
+            for v in "Dkim1RsaSha256 rsa -pkeyopt rsa_keygen_bits:2048" "Dkim1Ed25519Sha256 ed25519"; do
+              read -r variant alg opts <<<"$v"
+              # shellcheck disable=SC2086
+              openssl genpkey -quiet -algorithm "$alg" $opts \
+                | jq -Rs --arg d "$did" --arg s "v1-$alg-$day" \
+                  '{domainId:$d,selector:$s,stage:"active",privateKey:{"@type":"Text",secret:.}}' \
+                | stalwart-cli create "DkimSignature/$variant" --stdin
+            done
+          done
+
           # Apply the config to the running server without a restart: some
           # settings (CORS, listeners, TLS) are only read on load. ReloadSettings
           # picks up the registry changes; ReloadTlsCertificates re-reads the cert
@@ -856,6 +880,20 @@ in
         # destabilise Stalwart/RocksDB, and we don't use it. Calendars/contacts
         # (CalDAV/CardDAV) are unaffected.
         policies.features.filesEnabled = false;
+
+        # Sender identities need no config here: Stalwart creates one Identity
+        # per address the account owns (accounts.<n>.aliasDomains /
+        # extraAddresses) and drops it when the address goes away.
+        #
+        # Reply from the address a message was sent to. An owned address picks
+        # its identity; any other address on a hosted domain (a catch-all hit)
+        # is written into From: on top of that domain's identity, whose address
+        # Stalwart then uses as envelope MAIL FROM. Needs features.customFromEnabled
+        # (on by default). Defaults only: a user's own choice in Settings wins.
+        policies.defaults = {
+          autoSelectReplyIdentity = true;
+          replyIdentityMatch = "domain";
+        };
       };
 
       # Bulwark encrypts its server-side "Stalwart auth context" cookie with

@@ -27,19 +27,31 @@
 
   # Mail: Stalwart 0.16 + Bulwark webmail (migrated from kfbox). pinpox.com is
   # the primary domain (mail host mail.pinpox.com, webmail webmail.pinpox.com,
-  # mailbox pinpox@pinpox.com); megaclan3000.de is a secondary/alias domain.
-  # Both catch-all to pinpox, who owns both addresses (send-as). lislon later.
-  # The module opens its own mail ports (25/465/993) and adds the Caddy vhosts.
+  # mailbox pinpox@pinpox.com); pablo.tools (moved from mailbox.org) and
+  # megaclan3000.de are secondary domains. All catch-all into the one pinpox
+  # mailbox, who owns pinpox@ in each domain plus the extraAddresses (send-as).
+  # lislon later. The module opens its own mail ports (25/465/993) and adds
+  # the Caddy vhosts.
   pinpox.services.mail = {
     enable = true;
     primaryDomain = "pinpox.com";
     domains = {
       "pinpox.com".catchAll = "pinpox@pinpox.com";
+      "pablo.tools".catchAll = "pinpox@pablo.tools";
       "megaclan3000.de".catchAll = "pinpox@megaclan3000.de";
     };
     accounts.pinpox = {
       domain = "pinpox.com";
-      aliasDomains = [ "megaclan3000.de" ];
+      aliasDomains = [
+        "pablo.tools"
+        "megaclan3000.de"
+      ];
+      extraAddresses = [
+        "mail@pinpox.com"
+        "mail@pablo.tools"
+        "git@pablo.tools"
+        "github@pablo.tools"
+      ];
     };
   };
 

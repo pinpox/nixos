@@ -11,6 +11,9 @@ Declarative, in `modules/mail/default.nix` via `stalwart-reconcile` unit:
   of `aliasDomains`, plus any `extraAddresses`. A catch-all only receives; sending
   from an address (SMTP or a Bulwark identity) needs the account to own it
 - The mail-port TLS certificate and the HTTP settings
+- DKIM keys: generated once for each domain that has none (RSA + Ed25519, selectors
+  `v1-rsa-<date>` / `v1-ed25519-<date>`), never rotated. Publish the records from the
+  admin UI (Domains ▸ <domain> ▸ DNS records)
 
 Not declarative:
 
