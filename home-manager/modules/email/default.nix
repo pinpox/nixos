@@ -98,24 +98,25 @@ in
     };
 
     accounts.email.accounts = {
+      # Stalwart on clementine (modules/mail): one mailbox receiving the
+      # pablo.tools, pinpox.com and megaclan3000.de catch-alls. The aliases are
+      # the addresses the account owns server-side (accounts.pinpox in
+      # machines/clementine), the only ones Stalwart lets it send from. The
+      # password is an app password created in Bulwark (webmail.pinpox.com).
       pablo_tools = {
-        folders = {
-          # send = "SENT";
-          inbox = "INBOX";
-        };
+        primary = true;
         aerc.enable = true;
         himalaya.enable = true;
         address = "mail@pablo.tools";
-
         aliases = [
           "git@pablo.tools"
-          "mail@pinpox.com"
           "github@pablo.tools"
-          "pablo1@mailbox.org"
+          "pinpox@pablo.tools"
+          "mail@pinpox.com"
+          "pinpox@pinpox.com"
+          "pinpox@megaclan3000.de"
         ];
-
         realName = "Pablo Ovelleiro Corral";
-        primary = true;
         maildir.path = "pablo_tools";
 
         signature = {
@@ -129,29 +130,6 @@ in
           showSignature = "append";
         };
 
-        userName = "pablo1@mailbox.org";
-        passwordCommand = "passage show mailbox.org/himalaya";
-        imap = {
-          host = "imap.mailbox.org";
-          port = 993;
-          tls.enable = true;
-          authentication = "plain";
-        };
-        smtp = {
-          host = "smtp.mailbox.org";
-          port = 465;
-          authentication = "plain";
-        };
-      };
-
-      # Stalwart on clementine (modules/mail). The password is an app password
-      # created in Bulwark (webmail.pinpox.com).
-      pinpox_com = {
-        himalaya.enable = true;
-        address = "pinpox@pinpox.com";
-        aliases = [ "pinpox@megaclan3000.de" ];
-        realName = "Pablo Ovelleiro Corral";
-        maildir.path = "pinpox_com";
         folders = {
           sent = "Sent Items";
           trash = "Deleted Items";
@@ -166,6 +144,30 @@ in
         };
         smtp = {
           host = "mail.pinpox.com";
+          port = 465;
+          authentication = "plain";
+        };
+      };
+
+      # mailbox.org, kept only for the bare pablo1@mailbox.org address. The
+      # custom domains moved to Stalwart, so mailbox.org must not send as them.
+      mailbox_org = {
+        aerc.enable = true;
+        himalaya.enable = true;
+        address = "pablo1@mailbox.org";
+        realName = "Pablo Ovelleiro Corral";
+        maildir.path = "mailbox_org";
+        folders.inbox = "INBOX";
+        userName = "pablo1@mailbox.org";
+        passwordCommand = "passage show mailbox.org/himalaya";
+        imap = {
+          host = "imap.mailbox.org";
+          port = 993;
+          tls.enable = true;
+          authentication = "plain";
+        };
+        smtp = {
+          host = "smtp.mailbox.org";
           port = 465;
           authentication = "plain";
         };
