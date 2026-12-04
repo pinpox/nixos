@@ -1,5 +1,6 @@
 {
   lib,
+  pkgs,
   config,
   ...
 }:
@@ -44,14 +45,31 @@ let
       selection = c.Blue;
     };
   };
+
+  # herdr-core ships its skill one level deeper than pinpox.agentSkills expects
+  # (share/skills/herdr-core/herdr-core/SKILL.md). It points the agent at
+  # `hc --skill` and `herdr-app --skill`, so the manuals match the installed CLIs.
+  herdr-core-skill =
+    pkgs.linkFarm "herdr-core-skill" [
+      {
+        name = "share/skills/herdr-core";
+        path = "${pkgs.herdr-core}/share/skills/herdr-core/herdr-core";
+      }
+    ]
+    // {
+      skillName = "herdr-core";
+    };
 in
 {
-  options.pinpox.programs.herdr-app.enable = mkEnableOption "herdr-app themes from pinpox.colors";
+  options.pinpox.programs.herdr-app.enable =
+    mkEnableOption "herdr-app themes from pinpox.colors, and the herdr-core agent skill";
 
   config = mkIf cfg.enable {
     # Picked up live; choose them under Settings > Theme.
     xdg.configFile = mapAttrs' (
       name: theme: nameValuePair "herdr-app/themes/${name}.json" { text = builtins.toJSON theme; }
     ) themes;
+
+    pinpox.agentSkills = [ herdr-core-skill ];
   };
 }
