@@ -22,6 +22,8 @@ let
 
   certDir = "/var/lib/acme/${fqdn}";
   dataDir = "/var/lib/stalwart";
+  # Stopped-server copy of the store, written before each restic run.
+  snapshotDir = "/var/backup/stalwart/store";
 
   pkg = pkgs.stalwart_1_1;
   cli = pkgs.stalwart-cli;
@@ -842,6 +844,44 @@ in
             '{"@type":"create","object":"Action","value":{"a":{"@type":"ReloadTlsCertificates"}}}' \
             | stalwart-cli apply --stdin
         '';
+      };
+
+      # Backups. RocksDB cannot be copied consistently while Stalwart has it
+      # open (its own --export needs the store closed too), so before each
+      # restic run the server is stopped for the few seconds a local copy
+      # takes, and restic backs up that copy. Inbound SMTP retries meanwhile.
+      # Restore: stop stalwart, replace ${dataDir}/store with the snapshot
+      # (owned by stalwart:stalwart), start stalwart.
+      pinpox.services.restic-client = {
+        backup-paths-onsite = [ snapshotDir ];
+        backup-paths-offsite = [ snapshotDir ];
+      };
+
+      systemd.services.stalwart-snapshot = {
+        description = "Copy the Stalwart store for backup";
+        serviceConfig.Type = "oneshot";
+        script = ''
+          mkdir -p ${builtins.dirOf snapshotDir}
+          rm -rf ${snapshotDir}.tmp
+          systemctl stop stalwart.service
+          trap 'systemctl start stalwart.service' EXIT
+          cp -a --reflink=auto ${dataDir}/store ${snapshotDir}.tmp
+          systemctl start stalwart.service
+          trap - EXIT
+          rm -rf ${snapshotDir}
+          mv ${snapshotDir}.tmp ${snapshotDir}
+        '';
+      };
+
+      # A oneshot without RemainAfterExit runs again each time it is pulled
+      # in, so every backup run gets a fresh copy.
+      systemd.services.restic-backups-s3-onsite = {
+        wants = [ "stalwart-snapshot.service" ];
+        after = [ "stalwart-snapshot.service" ];
+      };
+      systemd.services.restic-backups-s3-offsite = {
+        wants = [ "stalwart-snapshot.service" ];
+        after = [ "stalwart-snapshot.service" ];
       };
 
       # Admin CLI and the service-account helper available in the shell.
