@@ -18,52 +18,56 @@ let
   # bind-mounts into that bot's container.
   stateDir = "/var/lib/opencrow-claude";
 
-  himalayaVars = config.clan.core.vars.generators."opencrow-himalaya";
+  # The mailbox on Stalwart (modules/mail), read with the app password the
+  # claude bot already uses for CalDAV/CardDAV (STALWART_PASSWORD, generator
+  # in inventory/opencrow.nix).
+  imapHost = "mail.pinpox.com";
+  imapUser = "pinpox@pinpox.com";
+  credentials = config.clan.core.vars.generators."opencrow-stalwart".files."envfile".path;
 
-  # Himalaya config for the mail fetcher (IMAP only, no SMTP)
-  himalayaFetcherConfig = pkgs.writeText "himalaya-fetcher-config.toml" ''
-    [accounts."mailbox.org"]
-    default = true
-    display-name = "opencrow-fetcher"
-    downloads-dir = "/tmp"
-
-    backend.type = "imap"
-    backend.host = "imap.mailbox.org"
-    backend.port = 993
-    backend.encryption.type = "tls"
-    backend.auth.type = "password"
-    backend.auth.command = "printenv EMAIL_PASSWORD"
-
-    message.send.backend.type = "none"
-  '';
+  # Himalaya 2.x config for the mail fetcher (IMAP only, no SMTP)
+  himalayaFetcherConfig = (pkgs.formats.toml { }).generate "himalaya-fetcher-config.toml" {
+    accounts.stalwart = {
+      default = true;
+      email = imapUser;
+      imap = {
+        server = "imaps://${imapHost}:993";
+        sasl.plain = {
+          username = imapUser;
+          password.command = [
+            "printenv"
+            "STALWART_PASSWORD"
+          ];
+        };
+      };
+    };
+  };
 
   # Script that fetches starred/flagged emails to a directory
   # NOTE: goimapnotify does not pass its environment to child scripts,
-  # so we source the envfile explicitly to get EMAIL_PASSWORD/EMAIL_LOGIN.
+  # so we source the envfile explicitly to get STALWART_PASSWORD.
   onChangedMailScript = pkgs.writeShellScript "opencrow-fetch-starred" ''
     set -euo pipefail
 
     set -a
-    source ${himalayaVars.files."envfile".path}
+    source ${credentials}
     set +a
 
-    HIMALAYA="${lib.getExe pkgs.himalaya} -c ${himalayaFetcherConfig} -c ${
-      himalayaVars.files."config".path
-    }"
+    himalaya() { ${lib.getExe pkgs.himalaya} -c ${himalayaFetcherConfig} "$@"; }
 
     MAIL_DIR="${stateDir}/mail-inbox"
     PIPE="${stateDir}/sessions/trigger.pipe"
     mkdir -p "$MAIL_DIR"
 
     # List flagged messages, get their IDs
-    ids=$($HIMALAYA envelope list --folder INBOX --output json flag flagged | ${lib.getExe pkgs.jq} -r '.[].id')
+    ids=$(himalaya --json envelope search --mailbox INBOX flag flagged \
+      | ${lib.getExe pkgs.jq} -r '.envelopes[].id')
     [ -z "$ids" ] && exit 0
 
     for id in $ids; do
-      $HIMALAYA message read "$id" > "$MAIL_DIR/$(date +%s)-''${id}.txt"
-      $HIMALAYA flag remove "$id" flagged
-      $HIMALAYA flag add "$id" crow-processed
-      $HIMALAYA message move Archive "$id"
+      himalaya message read --mailbox INBOX "$id" > "$MAIL_DIR/$(date +%s)-''${id}.txt"
+      himalaya flag remove --mailbox INBOX --flag flagged "$id"
+      himalaya message move --from INBOX --to Archive "$id"
     done
 
     # Notify the bot
@@ -75,14 +79,14 @@ let
     builtins.toJSON {
       configurations = [
         {
-          host = "imap.mailbox.org";
+          host = imapHost;
           port = 993;
           tls = true;
           tlsOptions = {
             rejectUnauthorized = true;
           };
-          usernameCMD = "${lib.getExe' pkgs.coreutils "printenv"} EMAIL_LOGIN";
-          passwordCMD = "${lib.getExe' pkgs.coreutils "printenv"} EMAIL_PASSWORD";
+          username = imapUser;
+          passwordCMD = "${lib.getExe' pkgs.coreutils "printenv"} STALWART_PASSWORD";
           boxes = [
             {
               mailbox = "INBOX";
@@ -100,29 +104,6 @@ in
     mkEnableOption "opencrow starred-mail watcher (bot instances + their secrets are the @pinpox/opencrow clan service)";
 
   config = mkIf cfg.enable {
-
-    # Himalaya email secrets (TOML config + env file for EMAIL_PASSWORD)
-    # Used by the goimapnotify fetcher service for IMAP credentials
-    clan.core.vars.generators."opencrow-himalaya" = {
-      files.config = { };
-      files.envfile = { };
-      runtimeInputs = [ pkgs.coreutils ];
-      prompts.EMAIL_ADDRESS.persist = false;
-      prompts.EMAIL_LOGIN.persist = false;
-      prompts.EMAIL_PASSWORD.persist = false;
-      script = ''
-        mkdir -p $out
-        cat > $out/config << TOML
-        [accounts."mailbox.org"]
-        email = "$(cat $prompts/EMAIL_ADDRESS)"
-        backend.login = "$(cat $prompts/EMAIL_LOGIN)"
-        TOML
-        cat > $out/envfile << ENV
-        EMAIL_LOGIN='$(cat $prompts/EMAIL_LOGIN)'
-        EMAIL_PASSWORD='$(cat $prompts/EMAIL_PASSWORD)'
-        ENV
-      '';
-    };
 
     # Mail inbox directory the watcher writes into. Lives inside the "claude"
     # instance's state dir (created world-writable so the host watcher writes
@@ -145,7 +126,7 @@ in
       ];
       serviceConfig = {
         ExecStart = "${lib.getExe pkgs.goimapnotify} -conf ${goimapnotifyConfig}";
-        EnvironmentFile = himalayaVars.files."envfile".path;
+        EnvironmentFile = credentials;
         Restart = "on-failure";
         RestartSec = "10s";
       };
