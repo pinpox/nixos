@@ -9,6 +9,24 @@ let
   cfg = config.pinpox.programs.noctalia;
   c = config.pinpox.colors;
 
+  # Opens a himalaya envelope (IMAP UID, optional mailbox) in Bulwark: Stalwart
+  # returns the JMAP email id the webmail URLs use via IMAP OBJECTID.
+  mailAccount = findFirst (a: a.primary) (throw "noctalia: no primary email account") (
+    attrValues config.accounts.email.accounts
+  );
+  webmailOpen = pkgs.writeShellScript "webmail-open" ''
+    set -euo pipefail
+    mailbox=''${2:-INBOX}
+    # Credentials go through stdin, not argv.
+    id=$(printf 'user = "%s:%s"\n' ${escapeShellArg mailAccount.userName} \
+        "$(${toString mailAccount.passwordCommand})" \
+      | ${getExe pkgs.curl} -sSK - "imaps://${mailAccount.imap.host}/''${mailbox// /%20}" \
+        -X "UID FETCH $1 (OBJECTID)" \
+      | sed -n 's/.*EMAILID \([^ )]*\).*/\1/p')
+    [ -n "$id" ] || { echo "no EMAILID for UID $1 in $mailbox" >&2; exit 1; }
+    exec xdg-open "https://webmail.pinpox.com/mail/message/$id"
+  '';
+
   # Plugin path source (one subdirectory per plugin). Read-only for noctalia;
   # updates arrive by rebuilding. `noctalia plugins lint` cross-checks each
   # manifest's declared settings against the Luau entries at build time.
@@ -17,6 +35,8 @@ let
     chmod -R u+w $out
     substituteInPlace $out/firefox-history/history.luau \
       --replace-fail '@python3@' '${lib.getExe pkgs.python3}'
+    substituteInPlace $out/himalaya-mail/panel.luau \
+      --replace-fail '@webmailOpen@' '${webmailOpen}'
     noctalia plugins lint $out/askpass $out/himalaya-mail $out/firefox-history
   '';
 

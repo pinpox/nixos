@@ -73,6 +73,17 @@ local function toggleFlag(envelope)
   run("Flag toggle", himalaya.argv({ "flag", verb }, { "--flag", "flagged", envelope.id }))
 end
 
+-- @webmailOpen@ (substituted at build) maps the IMAP UID to the server's
+-- JMAP email id and opens it in the webmail.
+local function openInWebmail(id)
+  local cmd = { "@webmailOpen@", id }
+  local mailbox = noctalia.getConfig("mailbox")
+  if type(mailbox) == "string" and mailbox ~= "" then
+    table.insert(cmd, mailbox)
+  end
+  run("Open in webmail", cmd)
+end
+
 local function escapeHtml(s)
   return (s:gsub("[&<>]", { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;" }))
 end
@@ -146,6 +157,15 @@ local function envelopeRow(e)
         tooltip = "Open in browser",
         onClick = function()
           openInBrowser(e)
+        end,
+      }),
+      ui.button({
+        glyph = "world-www",
+        variant = "ghost",
+        controlSize = "sm",
+        tooltip = "Open in webmail",
+        onClick = function()
+          openInWebmail(e.id)
         end,
       }),
       ui.button({
