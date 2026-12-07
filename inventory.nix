@@ -479,7 +479,9 @@ in
         listenPort = 51821;
       };
 
-      roles.peer.machines.kiwi = { };
+      # Lowered for mobile hotspots that drop packets above ~1300B. The tunnel
+      # carries IPv6, which needs at least 1280.
+      roles.peer.machines.kiwi.settings.mtu = 1280;
       roles.peer.machines.kfbox = { };
     };
 
@@ -493,30 +495,20 @@ in
         endpoint = "vpn.pablo.tools:51820";
       };
 
+      # Roaming machines lower the MTU so tunneled packets (+60B outer header)
+      # fit through mobile hotspots that silently drop packets above ~1300B.
       roles.peer.machines = {
-        kartoffel = { };
+        kartoffel.settings.mtu = 1240;
         birne.settings.allowedIPs = [
           "10.100.0.0/24"
           "192.168.101.0/24"
         ];
         kfbox = { };
-        uconsole = { };
+        uconsole.settings.mtu = 1240;
         clementine = { };
-        kiwi = { };
-        limette = { };
+        kiwi.settings.mtu = 1240;
+        limette.settings.mtu = 1240;
       };
-
-      # wireguard-star has no mtu setting. Roaming machines (the ones using
-      # NetworkManager) lower it so tunneled packets (+60B outer header) fit
-      # through mobile hotspots that silently drop packets above ~1300B.
-      roles.peer.extraModules = [
-        (
-          { config, lib, ... }:
-          {
-            networking.wireguard.interfaces.wg-clan.mtu = lib.mkIf config.networking.networkmanager.enable 1240;
-          }
-        )
-      ];
     };
   } externalInstances;
 }
