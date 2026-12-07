@@ -167,7 +167,32 @@
     # Use GRUB2 as EFI boot loader.
     loader.grub.useOSProber = true;
     tmp.useTmpfs = false;
+    # Recover from PMTU black holes (paths that drop large packets without
+    # sending ICMP "fragmentation needed") for segments we send.
+    kernel.sysctl."net.ipv4.tcp_mtu_probing" = 1;
   };
+
+  # Mobile hotspots and captive WiFi often silently drop packets above ~1300
+  # bytes while still advertising a 1500 path MTU, so TLS handshakes and
+  # downloads stall. Advertise an MSS that keeps incoming segments within the
+  # 1280 byte IPv6 minimum MTU on wireless links. Costs <1% throughput.
+  networking.firewall =
+    let
+      clamp4 = "POSTROUTING -o wl+ -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240";
+      clamp6 = "POSTROUTING -o wl+ -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1220";
+      # The mangle table survives firewall reloads, so delete before adding.
+      remove = ''
+        while iptables -t mangle -D ${clamp4} 2>/dev/null; do :; done
+        while ip6tables -t mangle -D ${clamp6} 2>/dev/null; do :; done
+      '';
+    in
+    {
+      extraCommands = remove + ''
+        iptables -t mangle -A ${clamp4}
+        ip6tables -t mangle -A ${clamp6}
+      '';
+      extraStopCommands = remove;
+    };
 
   programs.dconf.enable = true;
 

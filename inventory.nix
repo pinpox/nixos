@@ -505,6 +505,18 @@ in
         kiwi = { };
         limette = { };
       };
+
+      # wireguard-star has no mtu setting. Roaming machines (the ones using
+      # NetworkManager) lower it so tunneled packets (+60B outer header) fit
+      # through mobile hotspots that silently drop packets above ~1300B.
+      roles.peer.extraModules = [
+        (
+          { config, lib, ... }:
+          {
+            networking.wireguard.interfaces.wg-clan.mtu = lib.mkIf config.networking.networkmanager.enable 1240;
+          }
+        )
+      ];
     };
   } externalInstances;
 }
