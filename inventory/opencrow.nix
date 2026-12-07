@@ -6,8 +6,10 @@
     module.name = "@pinpox/opencrow";
     roles.default.machines.porree.settings.environment = {
       # Personal contacts: Stalwart CardDAV (clementine); the work Nextcloud
-      # keeps its addressbook. Calendars are not configured here — plann reads
-      # them from the generated ~/.config/calendar.conf below.
+      # keeps its addressbook. Calendars: every Stalwart calendar over JMAP,
+      # through the `jmap` CLI below (needs no config file with these set).
+      JMAP_URL = "https://mail.pinpox.com";
+      JMAP_USER = "pinpox@pinpox.com";
       STALWART_URL = "https://mail.pinpox.com";
       STALWART_USER = "pinpox@pinpox.com";
       STALWART_ADDRESSBOOK = "default";
@@ -22,6 +24,7 @@
       (
         {
           config,
+          lib,
           pkgs,
           flake-self,
           pinpox-utils,
@@ -29,32 +32,14 @@
         }:
         let
           instance = config.services.opencrow.instances.claude;
-          stateDir = "/var/lib/opencrow-claude";
-          plann = flake-self.inputs.skill-collection.packages.${pkgs.stdenv.hostPlatform.system}.plann;
+          jmapUnwrapped = flake-self.inputs.skill-collection.packages.${pkgs.stdenv.hostPlatform.system}.jmap;
 
-          # plann's config: one section per calendar. Passwords are read from
-          # the unit's environment (EnvironmentFile) instead of the store.
-          # plann runs the command through `sh -c`, so `printenv` is spelled
-          # out — PATH is whatever the caller happens to have.
-          printenv = "${pkgs.coreutils}/bin/printenv";
-          calendarConf = (pkgs.formats.yaml { }).generate "calendar.conf" {
-            default = {
-              caldav_url = "https://mail.pinpox.com/dav/cal/";
-              caldav_user = "pinpox@pinpox.com";
-              caldav_pass_command = "${printenv} STALWART_PASSWORD";
-              calendar_url = "default";
-            };
-            weightlifting = {
-              inherits = "default";
-              calendar_url = "weightlifting";
-            };
-            work = {
-              caldav_url = "https://nextcloud.clan.lol/remote.php/dav/";
-              caldav_user = "pinpox";
-              caldav_pass_command = "${printenv} WORK_NEXTCLOUD_PASSWORD";
-              calendar_url = "personal";
-            };
-          };
+          # The app password arrives as STALWART_PASSWORD (EnvironmentFile,
+          # shared with CardDAV and the mail watcher); jmap reads JMAP_PASSWORD.
+          # The container has no keyring, so skip it rather than warn each run.
+          jmap = pkgs.writeShellScriptBin "jmap" ''
+            JMAP_PASSWORD="$STALWART_PASSWORD" exec ${lib.getExe jmapUnwrapped} --no-keyring "$@"
+          '';
         in
         {
           clan.core.vars.generators."opencrow-stalwart" = pinpox-utils.mkEnvGenerator [
@@ -74,24 +59,12 @@
             config.clan.core.vars.generators."opencrow-eversports".files.envfile.path
           ];
 
-          # Calendars run through plann's CLI + its skill. Defining any key of
+          # Calendars run through jmap's CLI + its skill. Defining any key of
           # `skills` drops the option default, so `web` is restated here.
-          services.opencrow.instances.claude.extraPackages = [ plann ];
+          services.opencrow.instances.claude.extraPackages = [ jmap ];
           services.opencrow.instances.claude.skills = {
             web = "${instance.package}/share/opencrow/skills/web";
-            plann = "${plann}/share/skills/plann";
-          };
-
-          # plann reads ~/.config/calendar.conf, and HOME is the bot's state
-          # dir. The rule has to run INSIDE the container: the state dir is
-          # owned by the container's `opencrow` user, and host-side tmpfiles
-          # refuse to descend from it into a root-owned child ("unsafe path
-          # transition") and silently skip the symlink.
-          containers.opencrow-claude.config = {
-            systemd.tmpfiles.rules = [
-              "d ${stateDir}/.config 0750 opencrow opencrow -"
-              "L+ ${stateDir}/.config/calendar.conf - - - - ${calendarConf}"
-            ];
+            jmap = "${jmapUnwrapped}/share/skills/jmap";
           };
         }
       )

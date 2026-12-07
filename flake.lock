@@ -1282,11 +1282,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1787252166,
-        "narHash": "sha256-bRPpIx0y7ET7RszDZXGGIXQk0ryhP6rAXYW8cPMafX0=",
+        "lastModified": 1796930309,
+        "narHash": "sha256-Wk9xC2a3ylg0WKbQ340GTKG3RKEOmagQc4l+wcqLF+U=",
         "owner": "pinpox",
         "repo": "skill-collection",
-        "rev": "c9b9d950392b191705d175ffcfe7651982122a39",
+        "rev": "f3cc211e14cde05a8abca94c61a8245ad0fb457a",
         "type": "github"
       },
       "original": {
