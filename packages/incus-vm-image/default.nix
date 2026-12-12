@@ -42,7 +42,7 @@ let
     environment.systemPackages = [ nixos-facter ];
   };
   meta = "${sys.config.system.build.metadata}/tarball/${sys.config.image.baseName}.tar.xz";
-  disk = "${sys.config.system.build.qemuImage}/nixos.qcow2";
+  disk = "${sys.config.system.build.repartImage}/${sys.config.image.baseName}.qcow2";
 in
 runCommand "incus-vm-image" { } ''
   mkdir -p $out
