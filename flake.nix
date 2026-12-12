@@ -214,6 +214,7 @@
         modules."@pinpox/matrix" = ./clan-service-modules/matrix;
         modules."@pinpox/incus" = ./clan-service-modules/incus.nix;
         modules."@pinpox/garmin-mcp" = ./clan-service-modules/garmin-mcp.nix;
+        modules."@pinpox/langmail-mcp" = ./clan-service-modules/langmail-mcp.nix;
         inventory = import ./inventory.nix {
           inherit self;
           lib = nixpkgs.lib;
@@ -244,6 +245,7 @@
               mqtt2prometheus
               parley
               garmin-personal-mcp
+              langmail-mcp
               smartmon-script
               machine-report
               config-hash

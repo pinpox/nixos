@@ -123,6 +123,18 @@ in
       roles.default.machines.porree.settings.host = "garmin.pablo.tools";
     };
 
+    langmail-mcp = {
+      module.input = "self";
+      module.name = "@pinpox/langmail-mcp";
+      # Public so claude.ai (mobile) can reach it, next to garmin-mcp. Runs
+      # at access level no-send: drafts replies, never sends.
+      roles.default.machines.porree.settings = {
+        host = "langmail.pablo.tools";
+        stalwartUrl = "https://mail.pinpox.com";
+        username = "pinpox@pinpox.com";
+      };
+    };
+
     tangled = {
       module.input = "self";
       module.name = "@pinpox/tangled";
