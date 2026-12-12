@@ -133,7 +133,6 @@
 
     mics-skills.url = "github:Mic92/mics-skills";
     mics-skills.inputs.nixpkgs.follows = "nixpkgs";
-    mics-skills.inputs.treefmt-nix.follows = "treefmt-nix";
 
     skill-collection.url = "github:pinpox/skill-collection";
     skill-collection.inputs.nixpkgs.follows = "nixpkgs";
