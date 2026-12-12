@@ -28,6 +28,12 @@ let
   pkg = pkgs.stalwart_1_1;
   cli = pkgs.stalwart-cli;
 
+  # Stalwart resolves through the local unbound (clan dm-dns), which recurses
+  # itself instead of forwarding to systemd-resolved and so the provider's shared
+  # resolvers: Spamhaus and dnswl refuse DNSBL lookups from those, and Stalwart
+  # only enables DANE with a DNSSEC-validating resolver.
+  unbound = config.services.unbound;
+
   # Port 80 vhost: answer the ACME HTTP-01 challenge for the mail-port cert
   # (lego) and redirect everything else to HTTPS.
   mailHttpConfig = ''
@@ -145,9 +151,7 @@ let
   # Recipients refused at SMTP RCPT time (550), from every domain's `blocked`.
   # The RCPT-stage script runs before alias/catch-all resolution, so it still
   # sees the address the sender used and the sender gets the bounce, not us.
-  blockedAddresses = concatLists (
-    mapAttrsToList (d: v: map (l: "${l}@${d}") v.blocked) cfg.domains
-  );
+  blockedAddresses = concatLists (mapAttrsToList (d: v: map (l: "${l}@${d}") v.blocked) cfg.domains);
   blocklistName = "rcpt-blocklist";
   blocklistOps = [
     # Always upserted, deactivated when the list is empty, so removing the
@@ -178,6 +182,49 @@ let
       value.script."else" = if blockedAddresses == [ ] then "false" else "'${blocklistName}'";
     }
   ];
+
+  # SMTP send-as for catch-alls. An account may use any sender address in a
+  # domain whose catch-all it owns (its own address, <name>@<aliasDomain> or an
+  # extraAddress), alias domains included. 1.x aliases are single addresses, so
+  # owning the catch-all does not do this by itself: mustMatchSender answers
+  # `501 5.5.4 You are not allowed to send from this address.` Every other
+  # sender keeps the default check (`else = true`). authenticated_as is the
+  # login, the account's full address.
+  ownedAddresses =
+    name: a: [ "${name}@${a.domain}" ] ++ map (d: "${name}@${d}") a.aliasDomains ++ a.extraAddresses;
+  catchAllDomains =
+    name: a:
+    concatLists (
+      mapAttrsToList (
+        d: v: optionals (elem v.catchAll (ownedAddresses name a)) ([ d ] ++ v.aliases)
+      ) cfg.domains
+    );
+  sendAsRules = filter (r: r.domains != [ ]) (
+    mapAttrsToList (name: a: {
+      login = "${name}@${a.domain}";
+      domains = catchAllDomains name a;
+    }) cfg.accounts
+  );
+  # Always written, so dropping the last rule converges back to the default.
+  sendAsOp = {
+    "@type" = "update";
+    object = "MtaStageAuth";
+    value.mustMatchSender = {
+      match = listToAttrs (
+        imap0 (i: r: {
+          name = toString i;
+          value = {
+            "if" =
+              "authenticated_as == '${r.login}' && ("
+              + concatMapStringsSep " || " (d: "sender_domain == '${d}'") r.domains
+              + ")";
+            "then" = "false";
+          };
+        }) sendAsRules
+      );
+      "else" = "true";
+    };
+  };
 
   # Declarative registry config, applied with `stalwart-cli apply` (NDJSON, one
   # op per line). Idempotent: singletons use `update`, others `upsert` matched
@@ -224,6 +271,7 @@ let
   )
   # RCPT-stage recipient blocklist (system Sieve script + its stage hook).
   ++ blocklistOps
+  ++ [ sendAsOp ]
   ++ [
     # Delegate authentication to the OIDC directory.
     {
@@ -250,6 +298,20 @@ let
       "@type" = "update";
       object = "Security";
       value.authBanPeriod = 3600000;
+    }
+    {
+      "@type" = "update";
+      object = "DnsResolver";
+      value = {
+        "@type" = "Custom";
+        # Registry lists are objects keyed by index. Stalwart only trusts DNSSEC
+        # (and so enables DANE) with a non-UDP connection; unbound validates.
+        servers = genAttrs [ "0" "1" ] (i: {
+          protocol = if i == "0" then "udp" else "tcp";
+          address = head unbound.settings.server.interface;
+          port = unbound.settings.server.port;
+        });
+      };
     }
     # WebUI sign-in. 1.x has no built-in client id, and Pocket ID only accepts
     # allow-listed Client ID Metadata Documents, so the WebUI uses the static
@@ -504,7 +566,8 @@ in
         as) addresses in several domains. matchOn name+domainId hits the
         OIDC-provisioned account and aliases are additive, so this only adds the
         alias addresses; receiving anything else is handled by the domains'
-        catch-alls, which do not grant send-as.
+        catch-alls. An account that owns a domain's catch-all may also send over
+        SMTP from any address in that domain and its alias domains.
       '';
       example = literalExpression ''
         {
@@ -561,7 +624,13 @@ in
           );
           message = "pinpox.services.mail.accounts: every aliasDomain and extraAddresses domain must be one of the configured domains: ${concatStringsSep ", " (attrNames cfg.domains)}.";
         }
+        {
+          assertion = unbound.enable;
+          message = "pinpox.services.mail: Stalwart resolves via the local unbound from the clan dm-dns service, which is not enabled on this host.";
+        }
       ];
+
+      services.unbound.settings.forward-zone = mkForce [ ];
 
       # Certificate for the MAIL protocol ports (SMTP/IMAP), obtained by lego via
       # HTTP-01 (challenge served by Caddy on :80) and consumed by Stalwart. The
@@ -649,8 +718,12 @@ in
           "local-fs.target"
           "network.target"
           "acme-${fqdn}.service"
+          "unbound.service"
         ];
-        wants = [ "acme-${fqdn}.service" ];
+        wants = [
+          "acme-${fqdn}.service"
+          "unbound.service"
+        ];
 
         # The web UI bundle is unpacked once at startup into a TempDir and every
         # request then READS those files off disk (WebApplications::unpack_all /

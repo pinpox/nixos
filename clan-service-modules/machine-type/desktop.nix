@@ -176,6 +176,18 @@
   # bytes while still advertising a 1500 path MTU, so TLS handshakes and
   # downloads stall. Advertise an MSS that keeps incoming segments within the
   # 1280 byte IPv6 minimum MTU on wireless links. Costs <1% throughput.
+  # Incus (and anything else) may switch the host to nftables, where iptables
+  # extraCommands are rejected, so pick the matching backend.
+  networking.nftables.tables.wifi-mss-clamp = lib.mkIf config.networking.nftables.enable {
+    family = "inet";
+    content = ''
+      chain postrouting {
+        type filter hook postrouting priority mangle; policy accept;
+        oifname "wl*" meta nfproto ipv4 tcp flags & (syn | rst) == syn tcp option maxseg size set 1240
+        oifname "wl*" meta nfproto ipv6 tcp flags & (syn | rst) == syn tcp option maxseg size set 1220
+      }
+    '';
+  };
   networking.firewall =
     let
       clamp4 = "POSTROUTING -o wl+ -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1240";
@@ -186,7 +198,7 @@
         while ip6tables -t mangle -D ${clamp6} 2>/dev/null; do :; done
       '';
     in
-    {
+    lib.mkIf (!config.networking.nftables.enable) {
       extraCommands = remove + ''
         iptables -t mangle -A ${clamp4}
         ip6tables -t mangle -A ${clamp6}
