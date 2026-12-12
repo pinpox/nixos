@@ -115,6 +115,14 @@ in
       roles.default.machines.porree.settings.host = "todo.pablo.tools";
     };
 
+    garmin-mcp = {
+      module.input = "self";
+      module.name = "@pinpox/garmin-mcp";
+      # Public so claude.ai (mobile) can reach it; caddy only forwards
+      # requests carrying the generated bearer token.
+      roles.default.machines.porree.settings.host = "garmin.pablo.tools";
+    };
+
     tangled = {
       module.input = "self";
       module.name = "@pinpox/tangled";

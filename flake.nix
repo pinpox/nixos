@@ -213,6 +213,7 @@
         modules."@pinpox/opencrow" = ./clan-service-modules/opencrow;
         modules."@pinpox/matrix" = ./clan-service-modules/matrix;
         modules."@pinpox/incus" = ./clan-service-modules/incus.nix;
+        modules."@pinpox/garmin-mcp" = ./clan-service-modules/garmin-mcp.nix;
         inventory = import ./inventory.nix {
           inherit self;
           lib = nixpkgs.lib;
@@ -242,6 +243,7 @@
               fritzbox_exporter
               mqtt2prometheus
               parley
+              garmin-personal-mcp
               smartmon-script
               machine-report
               config-hash
