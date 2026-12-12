@@ -1591,11 +1591,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1791912256,
-        "narHash": "sha256-K/9FRoLBD0vrV0+XP599cW/y03zzs7ZPyD/VIYeQaVU=",
+        "lastModified": 1797321383,
+        "narHash": "sha256-ESeXfuFjJ7c2CeRSGsP6U46Ijy4wdxAElP5DSO4TllQ=",
         "owner": "pinpox",
         "repo": "zellij-workspaces",
-        "rev": "cf2f57c26b3f9916998d883cfb3e0c398038557e",
+        "rev": "f8be262a4a69745904544ec1e2e8e51b372080d1",
         "type": "github"
       },
       "original": {

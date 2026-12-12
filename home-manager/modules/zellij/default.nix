@@ -9,11 +9,10 @@ with lib;
 let
   cfg = config.pinpox.programs.zellij;
 
-  # Sidebar grouping tabs by project; names tabs project:workspace and manages
-  # jj workspaces / git worktrees (Alt w / Alt W). The same package ships the
-  # `zellij-ws` CLI for scripts and agents, and the Agent Skill documenting it.
-  workspaces =
-    flake-inputs.zellij-workspaces.packages.${pkgs.stdenv.hostPlatform.system}.default;
+  # jj-tree: sidebar with the jj change graph of every project, one zellij
+  # session per jj workspace. Ships the plugin and the `jjt` CLI it drives
+  # (and agent hooks call), which must be on the zellij server's PATH.
+  jj-tree = flake-inputs.zellij-workspaces.packages.${pkgs.stdenv.hostPlatform.system}.default;
 in
 {
   options.pinpox.programs.zellij.enable = mkEnableOption "zellij terminal mutliplexer";
@@ -26,32 +25,11 @@ in
       # Don't auto-start zellij on new shells
       enableZshIntegration = false;
 
-      # New tabs copy this layout, so every tab gets the tab bar (the tabs of
-      # the current session, i.e. workspace) and the sidebar. The plugin is
-      # loaded from a stable path (symlink below): zellij keys granted
-      # permissions by that path, so they survive plugin updates.
-      layouts.workspaces = ''
-        layout {
-            pane size=1 borderless=true {
-                plugin location="zellij:tab-bar"
-            }
-            pane split_direction="vertical" {
-                pane size=28 borderless=true {
-                    plugin location="file:~/.config/zellij/plugins/zellij-workspaces.wasm"
-                }
-                pane
-            }
-            pane size=1 borderless=true {
-                plugin location="zellij:status-bar"
-            }
-        }
-      '';
-
       settings = {
 
         keybinds.unbind = "Ctrl q";
 
-        default_layout = "workspaces";
+        default_layout = "jj-node";
         session_serialization = false;
         show_startup_tips = false;
         simplified_ui = true;
@@ -78,12 +56,15 @@ in
       };
     };
 
-    xdg.configFile."zellij/plugins/zellij-workspaces.wasm".source =
-      "${workspaces}/share/zellij/plugins/zellij-workspaces.wasm";
+    # Layout of the first session (default_layout); sessions jj-tree creates
+    # get the same layout from the plugin itself. The plugin is loaded from a
+    # stable path: zellij keys granted permissions by that path, so they
+    # survive plugin updates.
+    xdg.configFile."zellij/layouts/jj-node.kdl".source =
+      "${jj-tree}/share/zellij/layouts/jj-node.kdl";
+    xdg.configFile."zellij/plugins/jj-tree.wasm".source =
+      "${jj-tree}/share/zellij/plugins/jj-tree.wasm";
 
-    home.packages = [ workspaces ];
-
-    # Agent skill for zellij-ws, offered to every enabled harness.
-    pinpox.agentSkills = [ workspaces ];
+    home.packages = [ jj-tree ];
   };
 }
