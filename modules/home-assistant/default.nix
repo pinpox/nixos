@@ -464,7 +464,6 @@ in
 
         influxdb = {
           api_version = 2;
-          # host = "vpn.influx.pablo.tools";
           host = "localhost";
           port = "8086";
           max_retries = 10;

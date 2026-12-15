@@ -44,7 +44,6 @@ in
           5.181.48.121 mega.public
 
           # VPN protected services (porree via wireguard)
-          ${porreeWgIp} vpn.motion.pablo.tools
           ${porreeWgIp} vpn.notify.pablo.tools
           ${porreeWgIp} vpn.s3.pablo.tools
           ${porreeWgIp} vpn.minio.pablo.tools
