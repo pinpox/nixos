@@ -34,11 +34,32 @@
           { config, ... }:
           {
             config = {
-              # Reverse proxy
+              # Browser access goes through a Pocket ID login in caddy
+              # (caddy-pocketid), which passes the username on as Remote-User;
+              # The Lounge signs that user in without a password (proxyAuthHeader,
+              # from the thelounge fork in flake.nix). The client is the
+              # public "thelounge" client in inventory.nix (pocket-id
+              # extraClients), with PKCE. The Pocket ID username must match the
+              # The Lounge user.
+              pinpox.services.caddy-pocketid.enable = true;
               services.caddy = {
                 enable = true;
-                virtualHosts."${settings.host}".extraConfig =
-                  "reverse_proxy 127.0.0.1:${toString config.services.thelounge.port}";
+                virtualHosts."${settings.host}".extraConfig = ''
+                  # Only caddy-pocketid may set the user header, never the client
+                  request_header -Remote-User
+
+                  handle {
+                    pocketid_auth {
+                      issuer        https://id.pablo.tools
+                      client_id     thelounge
+                      callback_path /oauth2/callback
+                      logout_path   /oauth2/logout
+                      refresh
+                      forward_claim preferred_username Remote-User
+                    }
+                    reverse_proxy 127.0.0.1:${toString config.services.thelounge.port}
+                  }
+                '';
               };
 
               # Set up The Lounge
@@ -49,6 +70,10 @@
                 extraConfig = {
                   host = "127.0.0.1";
                   reverseProxy = true;
+                  # Sign in the user caddy-pocketid authenticated. Safe because
+                  # The Lounge only listens on 127.0.0.1 and caddy removes the
+                  # header from what clients send.
+                  proxyAuthHeader = "Remote-User";
                   storagePolicy = {
                     enabled = true;
                     maxAgeDays = 365;

@@ -69,9 +69,12 @@ self: super: {
     }
   );
 
-  # Adds the disableUpdateCheck option: the startup update check crashes
-  # thelounge when its history load blocks the event loop (got retry bug).
-  # TODO https://github.com/thelounge/thelounge/pull/5159 remove after merge
+  # thelounge from the fork (flake input thelounge): disableUpdateCheck, as
+  # the startup update check crashes thelounge when its history load blocks
+  # the event loop (got retry bug), and proxyAuthHeader, to sign in the user
+  # caddy-pocketid authenticated (Remote-User).
+  # TODO remove when merged https://github.com/thelounge/thelounge/pull/5159
+  # TODO remove when merged https://github.com/thelounge/thelounge/pull/5192
   thelounge = super.thelounge.overrideAttrs (
     finalAttrs: old: {
       version = "4.6.0-pre.2-unstable-${builtins.substring 0 8 inputs.thelounge.lastModifiedDate}";

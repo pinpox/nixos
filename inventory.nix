@@ -354,6 +354,7 @@ in
         groups = {
           mail = [ "bulwark" ];
           nextcloud = [ "nextcloud" ];
+          thelounge = [ "thelounge" ];
         };
 
         extraClients = {
@@ -373,6 +374,18 @@ in
             isPublic = true;
             callbackURLs = [ "https://music.0cx.de/oauth2/callback" ];
             logoutCallbackURLs = [ "https://music.0cx.de/" ];
+          };
+
+          # Public + PKCE for caddy-pocketid in front of The Lounge on kfbox
+          # (irc.pin). The Lounge signs in the user whose name matches the
+          # Pocket ID username. Restricted to the "thelounge" group: other
+          # Pocket ID users with a same-named The Lounge account would
+          # otherwise get in without its password.
+          thelounge = {
+            name = "The Lounge";
+            isPublic = true;
+            callbackURLs = [ "https://irc.pin/oauth2/callback" ];
+            logoutCallbackURLs = [ "https://irc.pin/" ];
           };
 
           # Confidential client + PKCE for Nextcloud's user_oidc app; the secret

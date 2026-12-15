@@ -114,9 +114,11 @@
     age-plugin-picohsm.url = "github:pinpox/age-plugin-picohsm";
     age-plugin-picohsm.inputs.nixpkgs.follows = "nixpkgs";
 
-    # thelounge with the disableUpdateCheck option.
-    # TODO https://github.com/thelounge/thelounge/pull/5159 remove after merge
-    thelounge.url = "github:pinpox/thelounge/disable-update-check";
+    # thelounge from pinpox/thelounge's nixos branch: upstream master with the
+    # disableUpdateCheck and proxyAuthHeader options.
+    # TODO remove when merged https://github.com/thelounge/thelounge/pull/5159
+    # TODO remove when merged https://github.com/thelounge/thelounge/pull/5192
+    thelounge.url = "github:pinpox/thelounge/nixos";
     thelounge.flake = false;
 
     passage-secret-service.url = "github:pinpox/passage-secret-service";
