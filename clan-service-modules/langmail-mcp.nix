@@ -6,12 +6,23 @@
   manifest.readme = ''
     MCP server for the mail, calendar, contacts and files of one Stalwart
     account (langmail-mcp, self-hosted mode). Served over streamable HTTP at
-    https://<host>/mcp behind caddy, which only forwards /mcp requests carrying
-    `Authorization: Bearer <token>`; langmail-mcp checks the same token again.
-    /attachments/ and /image-proxy/ are passed through without it: those are
-    the one-off links download_attachment, upload_attachments and
+    https://<host>/mcp behind caddy (caddy-pocketid's pocketid_bearer), which
+    only forwards /mcp requests carrying a Pocket ID access token for the
+    resource https://<host>/mcp, issued to Claude's client (Client ID Metadata
+    Document), for one of `allowedSubjects`. langmail-mcp insists on a bearer
+    token of its own; caddy sends it on those requests, so it never leaves the
+    machine. /attachments/ and /image-proxy/ are passed through without either:
+    those are the one-off links download_attachment, upload_attachments and
     preview_email mint, and the unguessable token in each link is the
     credential.
+
+    Claude finds Pocket ID through the protected resource metadata at
+    https://<host>/.well-known/oauth-protected-resource/mcp. In claude.ai, add
+    the connector with the URL https://<host>/mcp and OAuth sign-in through
+    Claude's OAuth client (CIMD). Pocket ID needs, besides Claude's CIMD URL in
+    CIMD_URL_ALLOWLIST, an API with the resource URI https://<host>/mcp that
+    metadata document clients may use (Administration > APIs > Metadata
+    documents), set up in the Pocket ID UI or API.
 
     Sending is ruled out twice:
     - langmail-mcp runs with `--access no-send` (or `read-only`; `everything`
@@ -34,15 +45,14 @@
       Rotate with
       `clan vars generate <machine> --generator langmail-mcp-stalwart --regenerate`,
       deploy, then restart langmail-mcp.service.
-    - langmail-mcp-bearer/token: generated client token, read it with
-      `clan vars get <machine> langmail-mcp-bearer/token` and configure it in
-      the MCP client (claude.ai: API key, sent as Authorization: Bearer).
+    - langmail-mcp-bearer/token: generated token between caddy and
+      langmail-mcp (MCP_AUTH_TOKEN). No client needs it.
   '';
   manifest.categories = [ "Email" ];
   manifest.exports.out = [ "endpoints" ];
 
   roles.default = {
-    description = "Runs langmail-mcp (no-send) behind caddy with bearer-token auth";
+    description = "Runs langmail-mcp (no-send) behind caddy with Pocket ID bearer-token auth";
     interface =
       { lib, meta, ... }:
       {
@@ -89,6 +99,16 @@
             ];
             default = "no-send";
             description = "langmail-mcp access level; no-send stages drafts but never sends";
+          };
+
+          allowedSubjects = lib.mkOption {
+            type = lib.types.nonEmptyListOf lib.types.str;
+            description = ''
+              Pocket ID user IDs (the `sub` claim) allowed to use the server.
+              The mailbox is one person's, while any Pocket ID user can get a
+              token for Claude's client, so the token alone isn't enough.
+            '';
+            example = [ "23794605-ed3f-469e-81e8-8f92cb4f5b92" ];
           };
         };
       };
@@ -144,13 +164,15 @@
               '';
             };
 
-            # Clients authenticate with a static bearer token, checked by caddy
-            # (matcher snippet, same pattern as garmin-mcp) and by langmail-mcp.
+            # langmail-mcp requires a bearer token of its own over http. Only
+            # caddy sends it, after the Pocket ID checks (caddy-header is a
+            # header_up line for the reverse_proxy block).
             clan.core.vars.generators."langmail-mcp-bearer" = {
-              files."token" = { };
-              files."caddy-matcher" = {
+              files."token".restartUnits = [ "langmail-mcp.service" ];
+              files."caddy-header" = {
                 owner = "caddy";
                 group = "caddy";
+                restartUnits = [ "caddy.service" ];
               };
               runtimeInputs = [
                 pkgs.coreutils
@@ -158,24 +180,40 @@
               ];
               script = ''
                 openssl rand -hex 32 | tr -d '\n' > "$out/token"
-                printf '@langmail_mcp_authorized header Authorization "Bearer %s"\n' \
-                  "$(cat "$out/token")" > "$out/caddy-matcher"
+                printf 'header_up Authorization "Bearer %s"\n' \
+                  "$(cat "$out/token")" > "$out/caddy-header"
               '';
             };
 
+            pinpox.services.caddy-pocketid.enable = true;
             services.caddy = {
               enable = true;
               virtualHosts."${settings.host}".extraConfig = ''
-                import ${bearer."caddy-matcher".path}
                 @langmail_mcp_links path /attachments/* /image-proxy/*
                 handle @langmail_mcp_links {
                   reverse_proxy 127.0.0.1:${toString settings.port}
                 }
-                handle @langmail_mcp_authorized {
-                  reverse_proxy 127.0.0.1:${toString settings.port}
-                }
+
                 handle {
-                  respond 401
+                  # pocketid_bearer only passes requests with a valid token
+                  # on, replacing any X-Pocket-ID-Subject the client sent with
+                  # the token's sub, and removing the Authorization header.
+                  pocketid_bearer {
+                    issuer        https://id.pablo.tools
+                    resource      https://${settings.host}/mcp
+                    client_id     https://claude.ai/oauth/mcp-oauth-client-metadata
+                    forward_claim sub X-Pocket-ID-Subject
+                  }
+
+                  @allowed header X-Pocket-ID-Subject ${lib.concatStringsSep " " settings.allowedSubjects}
+                  handle @allowed {
+                    reverse_proxy 127.0.0.1:${toString settings.port} {
+                      import ${bearer."caddy-header".path}
+                    }
+                  }
+                  handle {
+                    respond 403
+                  }
                 }
               '';
             };

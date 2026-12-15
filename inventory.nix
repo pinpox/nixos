@@ -111,19 +111,26 @@ in
       module.input = "self";
       module.name = "@pinpox/garmin-mcp";
       # Public so claude.ai (mobile) can reach it; caddy only forwards
-      # requests carrying the generated bearer token.
-      roles.default.machines.porree.settings.host = "garmin.pablo.tools";
+      # requests carrying a Pocket ID access token for Claude's client, of
+      # pinpox (his Pocket ID user ID; the Garmin data is his).
+      roles.default.machines.porree.settings = {
+        host = "garmin.pablo.tools";
+        allowedSubjects = [ "23794605-ed3f-469e-81e8-8f92cb4f5b92" ];
+      };
     };
 
     langmail-mcp = {
       module.input = "self";
       module.name = "@pinpox/langmail-mcp";
-      # Public so claude.ai (mobile) can reach it, next to garmin-mcp. Runs
-      # at access level no-send: drafts replies, never sends.
+      # Public so claude.ai (mobile) can reach it, next to garmin-mcp; caddy
+      # only forwards requests carrying a Pocket ID access token for Claude's
+      # client, of pinpox (his Pocket ID user ID; the mailbox is his). Runs at
+      # access level no-send: drafts replies, never sends.
       roles.default.machines.porree.settings = {
         host = "langmail.pablo.tools";
         stalwartUrl = "https://mail.pinpox.com";
         username = "pinpox@pinpox.com";
+        allowedSubjects = [ "23794605-ed3f-469e-81e8-8f92cb4f5b92" ];
       };
     };
 
@@ -330,10 +337,16 @@ in
           # Users may not edit their own username/email/name. Second layer for
           # apps that map accounts by profile data.
           ALLOW_OWN_ACCOUNT_EDIT = "false";
+          # No self-registration: new accounts only through an invite link
+          # (signup token) an admin creates, or added by an admin directly.
+          ALLOW_USER_SIGNUPS = "withToken";
           # Client ID Metadata Documents: apps listed here can log users in
-          # without being registered (lassulus' byoidc test). The client is
-          # created on first use, unrestricted; restrict it in the UI if needed.
-          CIMD_URL_ALLOWLIST = builtins.toJSON [ "https://byoidc.lassul.us/client-metadata.json" ];
+          # without being registered (claude.ai web/desktop/mobile connectors,
+          # for garmin-mcp and langmail-mcp). The client is created on first
+          # use, unrestricted; restrict it in the UI if needed.
+          CIMD_URL_ALLOWLIST = builtins.toJSON [
+            "https://claude.ai/oauth/mcp-oauth-client-metadata"
+          ];
         };
 
         # Clients listed here are restricted to these groups; the groups are
@@ -349,6 +362,17 @@ in
             name = "Miniflux";
             isPublic = true;
             callbackURLs = [ "https://news.0cx.de/oauth2/oidc/callback" ];
+          };
+
+          # Public + PKCE for caddy-pocketid in front of navidrome on kfbox,
+          # which can't read a confidential secret (those only exist on porree).
+          # Open to every Pocket ID user; their navidrome account (named after
+          # their Pocket ID username) is created on first login.
+          navidrome = {
+            name = "Navidrome";
+            isPublic = true;
+            callbackURLs = [ "https://music.0cx.de/oauth2/callback" ];
+            logoutCallbackURLs = [ "https://music.0cx.de/" ];
           };
 
           # Confidential client + PKCE for Nextcloud's user_oidc app; the secret

@@ -6,8 +6,20 @@
   manifest.readme = ''
     Read-only MCP server for Garmin Connect health and activity data, built on
     Garmin's official Personal API (garmin-personal-mcp). Served over
-    streamable HTTP at https://<host>/mcp behind caddy, which only forwards
-    requests carrying `Authorization: Bearer <token>`.
+    streamable HTTP at https://<host>/mcp behind caddy (caddy-pocketid's
+    pocketid_bearer), which only forwards requests carrying a Pocket ID access
+    token for the resource https://<host>/mcp, issued to Claude's client
+    (Client ID Metadata Document), for one of `allowedSubjects`.
+
+    Claude finds Pocket ID through the protected resource metadata at
+    https://<host>/.well-known/oauth-protected-resource/mcp. In claude.ai, add
+    the connector with the URL https://<host>/mcp and OAuth sign-in through
+    Claude's OAuth client (CIMD).
+
+    Pocket ID needs, besides Claude's CIMD URL in CIMD_URL_ALLOWLIST, an API
+    with the resource URI https://<host>/mcp that metadata document clients
+    may use (Administration > APIs > Metadata documents). That is set up in
+    the Pocket ID UI or API; the clan pocket-id service doesn't manage APIs.
 
     Vars on the machine:
     - garmin-mcp-api-key/api-key: Personal API key, prompted. Create it at
@@ -16,15 +28,12 @@
       `clan vars generate <machine> --generator garmin-mcp-api-key --regenerate`,
       deploy, then restart garmin-mcp.service (the secret path does not
       change, so the unit is not restarted on its own).
-    - garmin-mcp-bearer/token: generated client token, read it with
-      `clan vars get <machine> garmin-mcp-bearer/token` and configure it in
-      the MCP client (claude.ai: API key, sent as Authorization: Bearer).
   '';
   manifest.categories = [ "Health" ];
   manifest.exports.out = [ "endpoints" ];
 
   roles.default = {
-    description = "Runs garmin-personal-mcp behind caddy with bearer-token auth";
+    description = "Runs garmin-personal-mcp behind caddy with Pocket ID bearer-token auth";
     interface =
       { lib, meta, ... }:
       {
@@ -41,6 +50,16 @@
             default = 8491;
             description = "Local port garmin-personal-mcp listens on (127.0.0.1 only)";
           };
+
+          allowedSubjects = lib.mkOption {
+            type = lib.types.nonEmptyListOf lib.types.str;
+            description = ''
+              Pocket ID user IDs (the `sub` claim) allowed to use the server.
+              The Garmin data is one person's, while any Pocket ID user can
+              get a token for Claude's client, so the token alone isn't enough.
+            '';
+            example = [ "23794605-ed3f-469e-81e8-8f92cb4f5b92" ];
+          };
         };
       };
 
@@ -56,12 +75,12 @@
         nixosModule =
           {
             config,
+            lib,
             pkgs,
             ...
           }:
           let
             apiKey = config.clan.core.vars.generators."garmin-mcp-api-key".files."api-key".path;
-            caddyMatcher = config.clan.core.vars.generators."garmin-mcp-bearer".files."caddy-matcher".path;
 
             # The Garmin client reads the key from GARMIN_PERSONAL_API_KEY;
             # take it from the systemd credential instead of a world-readable
@@ -87,35 +106,27 @@
               '';
             };
 
-            # Clients authenticate to caddy with a static bearer token. caddy
-            # imports a matcher snippet holding it (same pattern as the
-            # basic_auth imports on porree).
-            clan.core.vars.generators."garmin-mcp-bearer" = {
-              files."token" = { };
-              files."caddy-matcher" = {
-                owner = "caddy";
-                group = "caddy";
-              };
-              runtimeInputs = [
-                pkgs.coreutils
-                pkgs.openssl
-              ];
-              script = ''
-                openssl rand -hex 32 | tr -d '\n' > "$out/token"
-                printf '@garmin_mcp_authorized header Authorization "Bearer %s"\n' \
-                  "$(cat "$out/token")" > "$out/caddy-matcher"
-              '';
-            };
-
+            pinpox.services.caddy-pocketid.enable = true;
             services.caddy = {
               enable = true;
               virtualHosts."${settings.host}".extraConfig = ''
-                import ${caddyMatcher}
-                handle @garmin_mcp_authorized {
+                # pocketid_bearer only passes requests with a valid token on,
+                # replacing any X-Pocket-ID-Subject the client sent with the
+                # token's sub. (No request_header here: caddy orders it after
+                # pocketid_bearer, so it would delete the forwarded subject.)
+                pocketid_bearer {
+                  issuer        https://id.pablo.tools
+                  resource      https://${settings.host}/mcp
+                  client_id     https://claude.ai/oauth/mcp-oauth-client-metadata
+                  forward_claim sub X-Pocket-ID-Subject
+                }
+
+                @allowed header X-Pocket-ID-Subject ${lib.concatStringsSep " " settings.allowedSubjects}
+                handle @allowed {
                   reverse_proxy 127.0.0.1:${toString settings.port}
                 }
                 handle {
-                  respond 401
+                  respond 403
                 }
               '';
             };
