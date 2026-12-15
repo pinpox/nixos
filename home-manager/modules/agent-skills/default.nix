@@ -1,7 +1,7 @@
 { lib, ... }:
 {
   # Harness-agnostic registry of Agent Skill packages. Any module can contribute
-  # a skill next to the tool it documents (e.g. the vja module adds `todos`) and
+  # a skill next to the tool it documents and
   # every enabled agent harness picks it up, because the harness modules default
   # their own `skills` option to this list.
   #

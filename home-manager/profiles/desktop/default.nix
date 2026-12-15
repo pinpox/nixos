@@ -70,7 +70,6 @@ in
         firefox.enable = true;
         tmux.enable = true;
         zk.enable = true;
-        vja.enable = true;
         taskwarrior.enable = true;
         go.enable = true;
         foot.enable = true;
@@ -95,9 +94,8 @@ in
         freecad.enable = true;
       };
 
-      # Skills tied to a tool are contributed by that tool's module instead
-      # (see the vja module). These bring their own CLI, so they appear in
-      # home.packages too.
+      # Skills tied to a tool are contributed by that tool's module instead.
+      # These bring their own CLI, so they appear in home.packages too.
       agentSkills = [
         hedgedoc
         kleinanzeigen

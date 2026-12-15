@@ -107,14 +107,6 @@ in
       roles.default.machines.kfbox = { };
     };
 
-    vikunja = {
-      module.input = "self";
-      module.name = "@pinpox/vikunja";
-      # Public host so it's reachable from mobile; access is still gated by
-      # Pocket ID OIDC (Vikunja's local login is disabled in the module).
-      roles.default.machines.porree.settings.host = "todo.pablo.tools";
-    };
-
     garmin-mcp = {
       module.input = "self";
       module.name = "@pinpox/garmin-mcp";
@@ -323,11 +315,6 @@ in
       ];
       roles.default.machines.porree.settings = {
         publicHost = "id.pablo.tools";
-
-        # Vikunja's OIDC client can't do PKCE yet (go-vikunja/vikunja#1501),
-        # so exempt it from the reconciler's default PKCE requirement.
-        pkceExemptClients = [ "vikunja" ];
-
         extraSettings = {
           UI_CONFIG_DISABLED = "true"; # Required for mail
           SMTP_HOST = "mail.pinpox.com";
