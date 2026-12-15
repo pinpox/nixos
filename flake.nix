@@ -241,7 +241,6 @@
               hello-custom
               fritzbox_exporter
               mqtt2prometheus
-              parley
               garmin-personal-mcp
               langmail-mcp
               smartmon-script

@@ -389,14 +389,6 @@ in
             callbackURLs = [ "https://files.pablo.tools/apps/user_oidc/code" ];
           };
 
-          # Public + PKCE: parley runs on clementine, so it can't read a
-          # confidential secret, which only exists on porree.
-          parley = {
-            name = "Parley";
-            isPublic = true;
-            callbackURLs = [ "https://chat.pinpox.com/auth/oidc/callback" ];
-          };
-
           incus = {
             name = "Incus";
             isPublic = true;
