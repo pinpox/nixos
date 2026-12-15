@@ -76,7 +76,6 @@ in
       radio.enable = true;
       jitsi-matrix-presence.enable = true;
       hedgedoc.enable = false;
-      screego.enable = true;
       miniflux.enable = true;
       kf-homepage.enable = true;
       calibre-web.enable = false;
