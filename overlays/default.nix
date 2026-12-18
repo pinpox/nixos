@@ -56,15 +56,15 @@ self: super: {
   # TODO: drop once nixpkgs has bulwark >= 1.18.
   bulwark = super.bulwark.overrideAttrs (
     finalAttrs: old: {
-      version = "1.21.1";
+      version = "1.23.0";
       src = old.src.override {
         tag = finalAttrs.version;
-        hash = "sha256-gcudXZVLg/aCfI/Y1V86t4emOaDTywZBVARoMob9yt4=";
+        hash = "sha256-xYlduKAQCMTosWBXDFX0Q+HzvDvEEASTnmuOy6hhKJY=";
       };
       npmDeps = self.fetchNpmDeps {
         name = "${finalAttrs.pname}-${finalAttrs.version}-npm-deps";
         inherit (finalAttrs) src;
-        hash = "sha256-bxlo4rA7m5KCNH0qASgcDp/P/ODbEe1awt0om24zIf8=";
+        hash = "sha256-GsA6N+JI9t4vK7x+RYEGtHB0raLNdXfSVNyJ6PrxO1I=";
       };
     }
   );
