@@ -1,18 +1,11 @@
 {
   lib,
-  pkgs,
   config,
-  flake-inputs,
   ...
 }:
 with lib;
 let
   cfg = config.pinpox.programs.zellij;
-
-  # jj-tree: sidebar with the jj change graph of every project, one zellij
-  # session per jj workspace. Ships the plugin and the `jjt` CLI it drives
-  # (and agent hooks call), which must be on the zellij server's PATH.
-  jj-tree = flake-inputs.zellij-workspaces.packages.${pkgs.stdenv.hostPlatform.system}.default;
 in
 {
   options.pinpox.programs.zellij.enable = mkEnableOption "zellij terminal mutliplexer";
@@ -29,7 +22,6 @@ in
 
         keybinds.unbind = "Ctrl q";
 
-        default_layout = "jj-node";
         session_serialization = false;
         show_startup_tips = false;
         simplified_ui = true;
@@ -55,16 +47,5 @@ in
         };
       };
     };
-
-    # Layout of the first session (default_layout); sessions jj-tree creates
-    # get the same layout from the plugin itself. The plugin is loaded from a
-    # stable path: zellij keys granted permissions by that path, so they
-    # survive plugin updates.
-    xdg.configFile."zellij/layouts/jj-node.kdl".source =
-      "${jj-tree}/share/zellij/layouts/jj-node.kdl";
-    xdg.configFile."zellij/plugins/jj-tree.wasm".source =
-      "${jj-tree}/share/zellij/plugins/jj-tree.wasm";
-
-    home.packages = [ jj-tree ];
   };
 }
