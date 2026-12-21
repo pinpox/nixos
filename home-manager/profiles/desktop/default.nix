@@ -90,6 +90,7 @@ in
         };
         zulip.enable = true;
         tea.enable = true;
+        tangled.enable = true;
         crit.enable = true;
         freecad.enable = true;
       };
