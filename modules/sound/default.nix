@@ -15,13 +15,10 @@ in
   };
   config = mkIf cfg.enable {
 
-    environment.systemPackages = [ pkgs.qjackctl ];
-
     services.pipewire = {
       enable = true;
 
-      # Use pipeware to emulate jack and pulseaudio
-      jack.enable = true;
+      # Use pipewire to emulate pulseaudio
       pulse.enable = true;
       alsa.enable = true;
 
