@@ -2,6 +2,7 @@
   nixos-hardware,
   lib,
   pkgs,
+  config,
   mics-skills,
   ...
 }:
