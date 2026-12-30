@@ -61,7 +61,19 @@
   # Games
   programs.steam.enable = true;
   programs.gamemode.enable = true;
-  programs.gamescope.enable = true;
+  programs.gamescope = {
+    enable = true;
+    # Nested gamescope gives its Xwayland libxkbcommon's default keymap (plain
+    # US) instead of sway's, so games see QWERTY. Seed it with sway's layout.
+    env =
+      let
+        variant = config.home-manager.users.pinpox.pinpox.programs.sway.keyboardVariant;
+      in
+      {
+        XKB_DEFAULT_LAYOUT = "us";
+      }
+      // lib.optionalAttrs (variant != "") { XKB_DEFAULT_VARIANT = variant; };
+  };
   home-manager.users.pinpox.pinpox.programs.games.enable = true;
 
   # For dual-boot
