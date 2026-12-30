@@ -1,0 +1,23 @@
+--- a/client/service-worker.js
++++ b/client/service-worker.js
+@@ -69,11 +69,19 @@
+ 
+ async function networkOrCache(event) {
+ 	try {
++		// Leave redirects of page loads to the browser: a login proxy redirects
++		// to another origin, and following its callback here would show the app
++		// under the callback's URL, where relative asset paths break.
++		const isNavigation = event.request.mode === "navigate";
+ 		let response = await fetch(event.request, {
+ 			cache: "no-cache",
+-			redirect: "follow",
++			redirect: isNavigation ? "manual" : "follow",
+ 		});
+ 
++		if (response.type === "opaqueredirect") {
++			return response;
++		}
++
+ 		if (response.redirected) {
+ 			response = await cleanRedirect(response.clone());
+ 		}

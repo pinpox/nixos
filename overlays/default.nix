@@ -83,6 +83,10 @@ self: super: {
         yarnLock = "${finalAttrs.src}/yarn.lock";
         hash = "sha256-esMecXPOqmm+REO3vmDEo9dyLEhrsNgNrCypcJJ+rjM=";
       };
+      # The service worker followed redirects of page loads itself, so after the
+      # Pocket ID login the app was shown under /oauth2/callback with all assets
+      # missing.
+      patches = old.patches ++ [ ./thelounge-service-worker-redirect.patch ];
     }
   );
 
