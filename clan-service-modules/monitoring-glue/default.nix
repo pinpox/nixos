@@ -237,6 +237,24 @@
               '';
             };
 
+            # clan-core only pins some ring addresses; the rest are looked up
+            # on networking.interfaces (ens3). Both daemons exit if that has no
+            # IPv4 address yet, and at boot they hit the systemd start limit
+            # before DHCP finishes (network-online.target is reached before the
+            # lease). Each runs as a single process, so advertise loopback; an
+            # explicit address skips the lookup (interface name "lo" is
+            # rejected).
+            services.mimir.configuration = {
+              alertmanager.sharding_ring.instance_addr = "127.0.0.1";
+              compactor.sharding_ring.instance_addr = "127.0.0.1";
+              frontend.address = "127.0.0.1";
+              querier.ring.instance_addr = "127.0.0.1";
+              query_scheduler.ring.instance_addr = "127.0.0.1";
+              ruler.ring.instance_addr = "127.0.0.1";
+              store_gateway.sharding_ring.instance_addr = "127.0.0.1";
+            };
+            services.loki.configuration.common.instance_addr = "127.0.0.1";
+
             # The Caddy dashboard runs topk() over per-path/per-IP aggregations;
             # Loki counts the inner series against max_query_series (default
             # 500), which scanner traffic alone exceeds. Single-user instance.
